@@ -307,8 +307,15 @@ spawnSlickAt :: (game: *Game, x: ?f32, z: ?f32) {
 
 // The body of the console command rushHour (console_commands.sd)
 startRushHour :: (game: *Game) {
-    game.traffic.rush = .calm;
-    game.traffic.rushLeft = 0;
+    // The clock goes on to the warning of the next one
+    traffic := &game.traffic;
+    if traffic.rush != .calm { return; }
+    traffic.hour = math.fmodf(traffic.hour + traffic.rushLeft / SecondsPerHour + 0.001, 24);
+}
+
+// The body of the console command setTime
+setTimeOfDay :: (game: *Game, hour: f32) {
+    game.traffic.hour = math.fmodf(hour + 24, 24);
 }
 
 // The body of the console command ambulance (console_commands.sd)

@@ -1,0 +1,138 @@
+namespace core;
+
+import math;
+use raylib;
+
+// The time of day. A day of 24 hours goes by in DayLength seconds, so a game sees morning, noon, evening and night.
+// The sun goes across the sky and its light warms at dawn and dusk; at night the moon gives a cool, dim light, and the
+// street lamps and the lights of the cars come on. Rush hour comes when people go to work and home again, at 7 and
+// 15 (traffic_events.sd). The clock is the traffic's, so a replay has the same times
+
+DayLength :: 180.0;     // Seconds from midnight to midnight
+StartHour :: 9.0;       // The time a game starts at
+
+// Seconds of the game in an hour of the clock
+SecondsPerHour :: DayLength / 24;
+
+// The light at an hour: the sun (or the moon), the sky, the ground, the rim and the haze of the lit shader, and how much
+// the lamps and the lights of the cars are on
+Daytime :: struct {
+    hour:         f32;
+    sunDirection: Vector3;
+    sunColor:     Vector3;
+    skyColor:     Vector3;
+    groundColor:  Vector3;
+    rimColor:     Vector3;
+    hazeColor:    Vector3;
+    lights:       f32;      // 0 by day, 1 at night: the lamps and the lights of the cars
+    tint:         Color;    // For what isn't lit by the shader, e.g the paint of the lanes: as bright as the light is
+    background:   Color;
+}
+
+@private
+Keyframe :: struct {
+    hour:   f32;
+    sun:    Vector3;
+    sky:    Vector3;
+    ground: Vector3;
+    rim:    Vector3;
+    haze:   Vector3;
+    lights: f32;
+}
+
+@private NightSun    :: Vector3{0.22, 0.25, 0.38};     // The moon
+@private NightSky    :: Vector3{0.16, 0.18, 0.28};
+@private NightGround :: Vector3{0.05, 0.05, 0.07};
+@private NightRim    :: Vector3{0.45, 0.55, 0.85};
+@private NightHaze   :: Vector3{0.06, 0.08, 0.15};
+
+// Through the day, from midnight: night until dawn, a warm dawn, the day of lighting.sd, a warm dusk, and night again
+@private
+Keyframes :: [
+    Keyframe{0, NightSun, NightSky, NightGround, NightRim, NightHaze, 1},
+    Keyframe{4.5, NightSun, NightSky, NightGround, NightRim, NightHaze, 1},
+    Keyframe{6.0, {0.88, 0.66, 0.5}, {0.4, 0.4, 0.52}, {0.24, 0.2, 0.18}, {1.0, 0.76, 0.56}, {0.7, 0.6, 0.58}, 0.6},
+    Keyframe{8.0, SunColor, SkyLight, GroundLight, RimColor, HazeColor, 0},
+    Keyframe{17.5, SunColor, SkyLight, GroundLight, RimColor, HazeColor, 0},
+    Keyframe{20.0, {0.9, 0.6, 0.42}, {0.4, 0.37, 0.5}, {0.25, 0.19, 0.16}, {1.0, 0.7, 0.5}, {0.72, 0.56, 0.5}, 0.6},
+    Keyframe{21.5, NightSun, NightSky, NightGround, NightRim, NightHaze, 1},
+    Keyframe{24, NightSun, NightSky, NightGround, NightRim, NightHaze, 1},
+];
+
+@private Sunrise :: 5.5;
+@private Sunset  :: 20.5;
+@private MoonDirection :: Vector3{0.35, -1, 0.45};
+
+@private
+lerp3 :: (a: Vector3, b: Vector3, t: f32) -> Vector3 {
+    return a + (b - a) * t;
+}
+
+daytimeAt :: (hour: f32) -> Daytime {
+    h := math.fmodf(hour + 24, 24);
+    day: Daytime;
+    day.hour = h;
+
+    // Between the two keyframes around the hour, smoothly
+    for i in 0..Keyframes.count - 1 {
+        a := Keyframes[i];
+        b := Keyframes[i + 1];
+        if h < a.hour || h > b.hour { continue; }
+        t := (h - a.hour) / math.max(b.hour - a.hour, 0.001);
+        t = t * t * (3 - 2 * t);
+        day.sunColor    = lerp3(a.sun, b.sun, t);
+        day.skyColor    = lerp3(a.sky, b.sky, t);
+        day.groundColor = lerp3(a.ground, b.ground, t);
+        day.rimColor    = lerp3(a.rim, b.rim, t);
+        day.hazeColor   = lerp3(a.haze, b.haze, t);
+        day.lights      = a.lights + (b.lights - a.lights) * t;
+        break;
+    }
+
+    // The sun goes from the east to the west, high at noon; at night the light comes from the moon
+    through := math.clamp((h - Sunrise) / (Sunset - Sunrise), 0, 1);
+    elevation := math.sinf(through * Pi) * 1.15 + 0.12;
+    azimuth := (through - 0.5) * 2.0;
+    sun := Vector3{-math.cosf(elevation) * math.sinf(azimuth + 0.6), -math.sinf(elevation), -math.cosf(elevation) * math.cosf(azimuth + 0.6) * 0.8};
+    day.sunDirection = lerp3(MoonDirection.normalize(), sun.normalize(), 1 - day.lights).normalize();
+
+    // What isn't lit: as bright as the sky and the sun are, against the day
+    bright := (day.skyColor + day.sunColor * 0.8);
+    full := (SkyLight + SunColor * 0.8);
+    tint := Vector3{bright.x / full.x, bright.y / full.y, bright.z / full.z};
+    day.tint = {
+        (math.clamp(tint.x, 0.18, 1) * 255) as u8,
+        (math.clamp(tint.y, 0.18, 1) * 255) as u8,
+        (math.clamp(tint.z, 0.22, 1) * 255) as u8,
+        255,
+    };
+    day.background = tinted(SkyColor, day.tint);
+    return day;
+}
+
+daytime :: method (game: *Game) -> Daytime {
+    return daytimeAt(game.traffic.hour);
+}
+
+// A color as it looks in the light of now, for what the lit shader doesn't draw
+tinted :: (color: Color, tint: Color) -> Color {
+    return {
+        (color.r as int * tint.r as int / 255) as u8,
+        (color.g as int * tint.g as int / 255) as u8,
+        (color.b as int * tint.b as int / 255) as u8,
+        color.a,
+    };
+}
+
+// The time on a 24 hour clock, e.g 07:30
+clockText :: (hour: f32) -> string {
+    h := math.fmodf(hour + 24, 24);
+    minutes := (h * 60) as int;
+    return tprint("%%:%%", if0(minutes / 60 < 10), minutes / 60, if0(minutes % 60 < 10), minutes % 60);
+}
+
+@private
+if0 :: (pad: bool) -> string {
+    if pad { return "0"; }
+    return "";
+}

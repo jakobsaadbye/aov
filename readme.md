@@ -361,14 +361,16 @@ The road doesn't stay the same, so a crossing is never quite the one before:
 | | |
 | --- | --- |
 | No healing | Nothing heals a hero but a First Aid Kit, so every scrape counts for as long as the hero lives |
-| Rush hour | After 35 to 55 calm seconds, a warning, then for 9 to 13 seconds the cars of every lane come much closer after each other. Wait it out, or get across before it comes |
+| Day and night | A day of 24 hours goes by in 3 minutes, from 09:00. The sun goes across the sky, dawn and dusk are warm, and at night the moon gives a cool light, the street lamps light pools on the pavement and the cars drive with their lights on. The map indicator panel next to the minimap has the time |
+| Rush hour | When people go to work and home again: from 7 to 8 and from 15 to 17 on the clock, after a warning of 5 seconds, the cars of every lane come much closer after each other. Wait it out, or get across before it comes. The map indicator panel counts down to it |
 | Ambulances | Every 30 to 55 seconds a siren, arrows flash down three lanes next to each other, and 2.5 seconds later three ambulances come down them, much faster than any car, with their lights flashing; the middle one a bit ahead. They are in a hurry: nothing slows them down, not a freeze, a chill aura, a stop sign or a lane driving backwards |
 | Oil | Now and then a car leaks for a moment and leaves a trail of tar on its lane, which dries up after a minute or so. A hero that walks onto it slides on the way it went, a bit faster (Karl's oil: twice as fast), and can't turn until it is off the oil. A blob spreads out when it lands, with drops splashed round it, a wet rim, the colors of oil drifting over it and the sky shining in it, and a hero that slides kicks up black drops |
 
-Rush hour and the ambulances are in `core/traffic_events.sd`, the oil in `core/slicks.sd`. They follow the random numbers
-of the game, so a replay has them at the same times. The bots hear the siren too (the forecast has the ambulance from
-then on), and see the oil as never safe, so they walk around it. To try them: `rushHour`, `ambulance [lane]` and
-`spawnSlick [x] [z]` (a car leaks, or a blob at x and z) in the console.
+Rush hour and the ambulances are in `core/traffic_events.sd`, the time of day in `core/daytime.sd`, the oil in
+`core/slicks.sd`. They follow the clock and the random numbers of the game, so a replay has them at the same times. The bots hear the siren too (the forecast has the ambulance from
+then on), and see the oil as never safe, so they walk around it. To try them: `rushHour` (the clock goes on to
+the next one), `setTime hours` (e.g `setTime 22`), `ambulance [lane]` and `spawnSlick [x] [z]` (a car leaks, or a blob at x
+and z) in the console.
 
 ## Items
 
@@ -638,6 +640,7 @@ window and runs the loop.
 | `sound.sd` | The `SoundPlayer`: the sounds and the music by name |
 | `items.sd` | The items on the road and in the backpacks, and what they boost |
 | `traffic_events.sd`, `slicks.sd` | Rush hour and the ambulances, and the oil slicks |
+| `daytime.sd` | The time of day: the clock, and the light of each hour |
 | `ui.sd` | The pieces every part of the UI is drawn with, in the style of Warcraft 3 |
 | `temp.sd` | The temporary allocator: memory for one frame, e.g of a text that is drawn, all freed at once |
 

@@ -1,5 +1,6 @@
 namespace core;
 
+import math;
 use raylib;
 
 // The sun: a warm directional light with a bit of shine, cool light from the sky above and warm light bounced off the
@@ -10,7 +11,11 @@ use raylib;
 Lighting :: struct {
     shader:       Shader;
     viewPosition: int;          // The location of the uniform of the camera position
+    wind:         int;          // and of windStrength: the trees sway (data/shaders/lighting.vs)
 }
+
+MaxLamps  :: 24;                // As in data/shaders/lighting.fs
+LampColor :: Vector3{1.0, 0.78, 0.48};
 
 SunDirection :: Vector3{-0.45, -1, -0.35};
 SunColor     :: Vector3{0.86, 0.79, 0.66};
@@ -26,7 +31,8 @@ newLighting :: () -> Lighting {
     shader.locs[ShaderLocationIndex.shaderLocMatrixModel as int]  = GetShaderLocation(shader, "matModel");
     shader.locs[ShaderLocationIndex.shaderLocMatrixNormal as int] = GetShaderLocation(shader, "matNormal");
 
-    lighting := Lighting{shader: shader, viewPosition: GetShaderLocation(shader, "viewPos")};
+    lighting := Lighting{shader: shader, viewPosition: GetShaderLocation(shader, "viewPos"), wind: GetShaderLocation(shader, "windStrength")};
+    lighting.setVector("lampColor", LampColor);
     lighting.setVector("sunDirection", SunDirection.normalize());
     lighting.setVector("sunColor", SunColor);
     lighting.setVector("skyColor", SkyLight);
@@ -44,6 +50,33 @@ setVector :: method (lighting: *Lighting, name: string, value: Vector3) {
 setCamera :: method (lighting: *Lighting, camera: Camera3D) {
     position := camera.position;
     SetShaderValue(lighting.shader, lighting.viewPosition, &position, .vec3);
+}
+
+// The light of the time of day (daytime.sd), once a frame: the sun or the moon, the sky, the haze, and the lamps
+setDaytime :: method (lighting: *Lighting, day: Daytime, time: f32) {
+    lighting.setVector("sunDirection", day.sunDirection);
+    lighting.setVector("sunColor", day.sunColor);
+    lighting.setVector("skyColor", day.skyColor);
+    lighting.setVector("groundColor", day.groundColor);
+    lighting.setVector("rimColor", day.rimColor);
+    lighting.setVector("hazeColor", day.hazeColor);
+    strength := day.lights;
+    SetShaderValue(lighting.shader, GetShaderLocation(lighting.shader, "lampStrength"), &strength, .float);
+    t := time;
+    SetShaderValue(lighting.shader, GetShaderLocation(lighting.shader, "time"), &t, .float);
+}
+
+// Where the bulbs of the street lamps are, once
+setLamps :: method (lighting: *Lighting, lamps: []Vector3) {
+    count := math.min(lamps.count as int, MaxLamps);
+    if count > 0 { SetShaderValueV(lighting.shader, GetShaderLocation(lighting.shader, "lampPositions"), lamps.data, .vec3, count); }
+    SetShaderValue(lighting.shader, GetShaderLocation(lighting.shader, "lampCount"), &count, .int);
+}
+
+// How much what is drawn next sways in the wind: 1 for the trees, then 0 again
+setWind :: method (lighting: *Lighting, strength: f32) {
+    s := strength;
+    SetShaderValue(lighting.shader, lighting.wind, &s, .float);
 }
 
 // A material that is lit by the sun, in a color
