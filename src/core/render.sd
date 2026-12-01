@@ -16,6 +16,8 @@ drawScene :: method (game: *Game, assets: *Assets) {
     day := game.daytime();
     assets.lighting.setDaytime(day, game.time);
     assets.laneMarkingsMaterial.maps[MaterialMapIndex.materialMapAlbedo].color = tinted(LaneLineColor, day.tint);
+    game.drawShadowMap(assets, day);
+    assets.useShadowMap();
 
     // raylib's near plane of 0.01 leaves the depth buffer too little precision at the distance of the camera, and the
     // flat layers on the ground (the grass, the road, the shadows) flicker through each other

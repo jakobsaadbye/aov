@@ -40,11 +40,16 @@ Assets :: struct {
 
     icons: Map<string, Texture>;       // The icon of each ability, by its name in heroes.sd
 
-    sceneryModels: [SceneryKind.count]Model;
-    scenery:       [..]Decoration;
-    lampBulbs:     [..]Vector3;     // Where the bulbs of the street lamps are, for their light at night
-    lightPool:     Texture;         // A soft round spot of light, for the lights of the cars on the road
-    cityBlocks:    [..]Rectangle;
+    sceneryModels:     [SceneryKind.count]Model;
+    scenery:           [..]Decoration;
+    lampBulbs:         [..]Vector3; // Where the bulbs of the street lamps are, for their light at night
+    shadows:           ShadowMap;
+    parkedCars:        [..]ParkedCar;
+    walkers:           [..]Walker;
+    pedestrian:        Model;
+    pedestrianClothes: int;        // The material of the clothes, which gets the color of each one
+    lightPool:         Texture;     // A soft round spot of light, for the lights of the cars on the road
+    cityBlocks:        [..]Rectangle;
 
     cursor: Texture;
 }
@@ -145,7 +150,12 @@ loadAssets :: () -> Assets {
     assets.scenery = newScenery(77);
     assets.cityBlocks = cityBlocks();
     assets.lampBulbs = lampBulbs(assets.scenery);
+    assets.parkedCars = newParkedCars(78);
+    assets.walkers = newWalkers(79);
+    assets.pedestrian = assets.lighting.loadModel("models/pedestrian.obj");
+    assets.pedestrianClothes = findBodyMaterial(assets.pedestrian);
     assets.lighting.setLamps(assets.lampBulbs);
+    assets.shadows = newShadowMap(&assets.lighting);
     pool := GenImageGradientRadial(128, 128, 0, White, Blank);
     assets.lightPool = LoadTextureFromImage(pool);
     UnloadImage(pool);
@@ -187,6 +197,10 @@ unload :: method (assets: *Assets) {
     for model in assets.sceneryModels { UnloadModel(model); }
     assets.scenery.free();
     assets.lampBulbs.free();
+    assets.parkedCars.free();
+    assets.walkers.free();
+    UnloadModel(assets.pedestrian);
+    unloadShadowMap(&assets.shadows);
     UnloadTexture(assets.lightPool);
     assets.cityBlocks.free();
     unloadFonts();
@@ -241,8 +255,8 @@ drawScenery :: method (assets: *Assets, frustum: *ViewFrustum, day: Daytime, tim
     for block in assets.cityBlocks {
         center := block.center();
         if !frustum.sees(center.at(0), block.width * 0.75) { continue; }
-        DrawCube(center.at(0.1), block.width + 0.8, 0.2, block.height + 0.8, tinted({120, 118, 112, 255}, day.tint));
-        DrawCube(center.at(0.12), block.width, 0.22, block.height, tinted({172, 168, 158, 255}, day.tint));
+        assets.drawBox(center.at(0.1), {block.width + 0.8, 0.2, block.height + 0.8}, {120, 118, 112, 255});
+        assets.drawBox(center.at(0.12), {block.width, 0.22, block.height}, {172, 168, 158, 255});
     }
     for decoration in assets.scenery {
         center, radius := decoration.bounds();
@@ -252,7 +266,33 @@ drawScenery :: method (assets: *Assets, frustum: *ViewFrustum, day: Daytime, tim
         DrawModelEx(assets.sceneryModels[decoration.kind], decoration.position, {0, 1, 0}, decoration.angle, decoration.size, White);
         if decoration.kind == .tree { assets.lighting.setWind(0); }
     }
+    drawPavementMarkings(assets);
+    assets.drawStreetLife(frustum, time);
     if day.lights > 0.05 { assets.drawLampGlow(frustum, day.lights); }
+}
+
+PedestrianScale :: 1.5;
+
+// The cars parked in the streets of the city, and the people walking there. With a frustum, only what it sees; without,
+// what is near a point (for the shadow map)
+drawStreetLife :: method (assets: *Assets, frustum: ?*ViewFrustum, time: f32, focus: Vector3 = {}, reach: f32 = 0) {
+    sees :: (frustum: ?*ViewFrustum, point: Vector3, radius: f32, focus: Vector3, reach: f32) -> bool {
+        if frustum.hasValue() { return frustum.value().sees(point, radius); }
+        return math.fabsf(point.x - focus.x) < reach && math.fabsf(point.z - focus.z) < reach;
+    };
+    for car in assets.parkedCars {
+        if !sees(frustum, car.position, car.kind.length() * 0.5 + 1, focus, reach) { continue; }
+        model := assets.vehicles[car.kind];
+        model.materials[assets.vehicleBody[car.kind]].maps[MaterialMapIndex.materialMapAlbedo].color = car.color;
+        DrawModelEx(model, car.position, {0, 1, 0}, car.angle, {1, 1, 1}, White);
+    }
+    for walker in assets.walkers {
+        position, angle := walkerAt(walker, time);
+        if !sees(frustum, position, 1.2, focus, reach) { continue; }
+        assets.pedestrian.materials[assets.pedestrianClothes].maps[MaterialMapIndex.materialMapAlbedo].color = walker.color;
+        // Bigger than life, as the heroes are, so they read as people from up high
+        DrawModelEx(assets.pedestrian, position, {0, 1, 0}, angle, {PedestrianScale, PedestrianScale, PedestrianScale}, White);
+    }
 }
 
 // The street lamps at night: the bulb glows, and a faint cone of light goes down from it to the pool it lights (the pool

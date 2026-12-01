@@ -5,8 +5,10 @@ import random;
 use raylib;
 
 // The city around the motorway: on the pavement on both sides, street lamps along the walls, trees in planters, benches,
-// hydrants and bins; past the field, blocks of buildings with streets between them. It is only for the eye: nothing walks
-// into it. The models are made by tools/make_models.py city
+// hydrants and bins, manholes, planters with flowers and bike racks; at the start of each side a bus stop and a painted
+// start zone, and at each opening a zebra crossing with barriers and bollards; past the field, blocks of buildings with
+// streets between them, cars parked along them and people walking on their pavements. It is only for the eye: nothing
+// walks into it. The models are made by tools/make_models.py
 
 SceneryKind :: enum {
     office,
@@ -18,9 +20,16 @@ SceneryKind :: enum {
     bench,
     hydrant,
     bin,
+    busStop,
+    barrier,
+    bollard,
+    manhole,
+    planter,
+    bikeRack,
 }
 
-SceneryModels :: ["building_office", "building_brick", "building_shop", "building_tower", "lamp", "tree", "bench", "hydrant", "bin"];
+SceneryModels :: ["building_office", "building_brick", "building_shop", "building_tower", "lamp", "tree", "bench", "hydrant", "bin",
+    "bus_stop", "barrier", "bollard", "manhole", "planter", "bike_rack"];
 
 Decoration :: struct {
     kind:     SceneryKind;
@@ -42,6 +51,12 @@ modelExtent :: (kind: SceneryKind) -> Vector2 {
         case .bench   => Vector2{2.5, 1.2};
         case .hydrant => Vector2{1, 1.2};
         case .bin     => Vector2{1, 1.2};
+        case .busStop => Vector2{6.5, 3.4};
+        case .barrier => Vector2{2.5, 1.2};
+        case .bollard => Vector2{0.4, 1.0};
+        case .manhole => Vector2{1.3, 0.1};
+        case .planter => Vector2{2.7, 1.3};
+        case .bikeRack => Vector2{3, 1};
     };
 }
 
@@ -78,12 +93,41 @@ newScenery :: (seed: u64) -> [..]Decoration {
             add(&scenery, .lamp, side * (pavement + 1.5), z, lampAngle, {1, 1, 1});
             z += 18;
         }
-        // Trees in planters along the far edge, with benches between some of them
+        // Trees in planters along the far edge, with benches between some of them, but not where the bus stop is
         z = -MapHalfLength + 4;
         while z < MapHalfLength {
-            add(&scenery, .tree, side * (MapHalfWidth - 3), z, rng.uniform(0, 360) as f32, {1, 1, 1} *rng.uniform(0.85, 1.2) as f32);
-            if rng.chance(0.5) { add(&scenery, .bench, side * (MapHalfWidth - 3), z + 7, 90 * -side, {1, 1, 1}); }
+            if z < BusStopZ - 9 || z > BusStopZ + 8 {
+                add(&scenery, .tree, side * (MapHalfWidth - 3), z, rng.uniform(0, 360) as f32, {1, 1, 1} *rng.uniform(0.85, 1.2) as f32);
+                if rng.chance(0.5) && (z + 7 < BusStopZ - 5 || z + 7 > BusStopZ + 5) {
+                    add(&scenery, .bench, side * (MapHalfWidth - 3), z + 7, 90 * -side, {1, 1, 1});
+                }
+            }
             z += 14;
+        }
+
+        // The start: a bus stop by the start zone, the way the heroes come, with bike racks beside it
+        stopAngle: f32 = 0;
+        if side > 0 { stopAngle = 180; }
+        add(&scenery, .busStop, side * (MapHalfWidth - 2), BusStopZ, stopAngle, {1, 1, 1});
+        add(&scenery, .bikeRack, side * (MapHalfWidth - 2), BusStopZ + 7.5, 0, {1, 1, 1});
+
+        // The zebra crossing at the opening of this side's wall: barriers at its ends, and bollards along it
+        opening := openingOf(side);
+        crossX := side * (pavement + 6);
+        add(&scenery, .barrier, crossX, opening - OpeningLength * 0.5 - 1.5, 0, {1, 1, 1});
+        add(&scenery, .barrier, crossX, opening + OpeningLength * 0.5 + 1.5, 0, {1, 1, 1});
+        for k in [-1.0, 1.0] {
+            add(&scenery, .bollard, side * (pavement + 1.2), opening + k * (OpeningLength * 0.5 + 0.8), 0, {1, 1, 1});
+            add(&scenery, .bollard, side * (pavement + 11.5), opening + k * (OpeningLength * 0.5 + 0.8), 0, {1, 1, 1});
+        }
+
+        // Planters at the ends of the pavement, and manholes in it
+        for end in [-1.0, 1.0] {
+            add(&scenery, .planter, side * (pavement + 16), end * (MapHalfLength - 3), 90, {1, 1, 1});
+        }
+        for 0..4 {
+            add(&scenery, .manhole, side * rng.uniform(pavement + 5, MapHalfWidth - 8) as f32, rng.uniform(-MapHalfLength + 4, MapHalfLength - 4) as f32,
+                rng.uniform(0, 360) as f32, {1, 1, 1});
         }
         // Hydrants and bins here and there
         for 0..6 {
@@ -92,6 +136,13 @@ newScenery :: (seed: u64) -> [..]Decoration {
             add(&scenery, kind, side * rng.uniform(pavement + 4, MapHalfWidth - 6) as f32, rng.uniform(-MapHalfLength, MapHalfLength) as f32,
                 rng.uniform(0, 360) as f32, {1, 1, 1});
         }
+    }
+
+    // Manholes in the road, in the middle of lanes, where the cars drive over them
+    for 0..8 {
+        lane := rng.between(0, LaneCount - 1);
+        position := Vector3{laneCenter(lane), 0.07, rng.uniform(-MapHalfLength, MapHalfLength) as f32};
+        scenery.add(Decoration{kind: .manhole, position: position, angle: rng.uniform(0, 360) as f32, size: {1, 1, 1}});
     }
 
     // The blocks of the city past the field: four buildings each, of any kind and height, turned any way
@@ -153,4 +204,137 @@ lampBulbs :: (scenery: []Decoration) -> [..]Vector3 {
         bulbs.add(decoration.position + offset * decoration.size.x);
     }
     return bulbs;
+}
+
+BusStopZ :: 16.0;           // Where along the pavement the bus stop of each side is, by the start zone
+
+// The middle of the opening of a side's wall, along the road (world.sd newWorld)
+openingOf :: (side: f32) -> f32 {
+    if side < 0 { return -MapHalfLength + OpeningInset + OpeningLength * 0.5; }
+    return MapHalfLength - OpeningInset - OpeningLength * 0.5;
+}
+
+// What is painted on the pavement: the start zone round where the heroes start, with a hatched yellow edge, and the zebra
+// crossing in front of each opening, with a strip of yellow tactile paving at the opening. Flat boxes of the lit shader,
+// so the shadows fall on them
+drawPavementMarkings :: (assets: *Assets) {
+    pavement := RoadHalfWidth + WallWidth;
+    for side in [-1.0, 1.0] {
+        // The start zone: a frame of yellow and dark hatching
+        center := Vector3{side * -SpawnX, 0.02, 0};
+        half := Vector2{5.5, 7};
+        yellow := Color{230, 190, 60, 255};
+        dark := Color{60, 58, 54, 255};
+        for k in 0..14 {
+            // Short bars along each long edge, yellow and dark in turn
+            z := -half.y + (k as f32 + 0.5) * half.y * 2 / 14;
+            color := yellow;
+            if k % 2 == 1 { color = dark; }
+            for e in [-1.0, 1.0] {
+                assets.drawBox(center + Vector3{e * half.x, 0, z}, {0.5, 0.04, half.y * 2 / 14}, color);
+            }
+        }
+        for e in [-1.0, 1.0] {
+            assets.drawBox(center + Vector3{0, 0, e * half.y}, {half.x * 2 + 0.5, 0.04, 0.5}, yellow);
+        }
+
+        // The zebra crossing: white bars along the road, one after the other towards the opening
+        opening := openingOf(side);
+        for k in 0..5 {
+            x := side * (pavement + 2.2 + k as f32 * 1.8);
+            assets.drawBox({x, 0.02, opening}, {0.9, 0.04, OpeningLength - 2}, {232, 232, 224, 255});
+        }
+        assets.drawBox({side * (pavement + 0.6), 0.025, opening}, {0.8, 0.05, OpeningLength}, {220, 180, 50, 255});
+    }
+}
+
+// A car parked in a street of the city
+ParkedCar :: struct {
+    kind:     CarKind;
+    position: Vector3;
+    angle:    f32;          // Degrees round y: 0 looks towards +z
+    color:    Color;
+}
+
+// Someone walking along the pavement of a street of the city, up or down it, round again at its ends
+Walker :: struct {
+    x:     f32;
+    start: f32;             // Where along the street, at the time 0
+    speed: f32;             // Meters a second, with the way: below 0 towards -z
+    color: Color;           // Of the clothes
+}
+
+WalkerReach :: 150.0;       // How far along the streets the people walk, to either side
+
+// The streets along the road past the field: the middle of the one next to the field, and of the next one out
+FirstStreet  :: MapHalfWidth + StreetWidth * 0.5;
+SecondStreet :: FirstStreet + BlockSize;
+
+ClothesColors :: [
+    Color{200, 60, 55, 255}, Color{60, 110, 190, 255}, Color{235, 200, 70, 255}, Color{70, 150, 90, 255},
+    Color{235, 235, 230, 255}, Color{60, 60, 66, 255}, Color{180, 110, 200, 255}, Color{240, 140, 60, 255},
+];
+
+ParkedColors :: [
+    Color{200, 40, 40, 255}, Color{40, 90, 180, 255}, Color{230, 230, 225, 255}, Color{40, 40, 44, 255},
+    Color{150, 155, 160, 255}, Color{60, 130, 80, 255}, Color{220, 180, 60, 255},
+];
+
+// The cars parked along the streets next to the field, on the side away from the field, with gaps here and there. The
+// people walk along the other side of the street, as the buildings fill their blocks
+newParkedCars :: (seed: u64) -> [..]ParkedCar {
+    rng := random.newRandom(seed);
+    cars: [..]ParkedCar;
+    for side in [-1.0, 1.0] {
+        for middle in [FirstStreet, SecondStreet] {
+            for curb in [1.0] {
+                x := side * (middle + curb * (StreetWidth * 0.5 - CarWidth * 0.5 - 0.3));
+                z := -WalkerReach + rng.uniform(0, 6) as f32;
+                while z < WalkerReach {
+                    kind := CarKind.car;
+                    if rng.chance(0.2) { kind = .van; }
+                    length := kind.length();
+                    if !rng.chance(0.3) {
+                        angle: f32 = 0;
+                        if curb * side > 0 { angle = 180; }       // Parked the way the traffic of that side goes
+                        cars.add(ParkedCar{kind, {x, -0.4, z + length * 0.5}, angle, rng.choice(ParkedColors)});
+                    }
+                    z += length + rng.uniform(1.2, 3.0) as f32;
+                }
+            }
+        }
+    }
+    return cars;
+}
+
+// The people walking in the streets next to the field: along the side of the street where no cars are parked, both ways
+newWalkers :: (seed: u64) -> [..]Walker {
+    rng := random.newRandom(seed);
+    walkers: [..]Walker;
+    for side in [-1.0, 1.0] {
+        for middle in [FirstStreet, SecondStreet] {
+            for way in [0.0, 1.0] {
+                x := side * (middle - StreetWidth * 0.5 + 0.9 + way * 1.3);
+                for 0..9 {
+                    speed := rng.uniform(1.0, 1.7) as f32;
+                    if rng.chance(0.5) { speed = -speed; }
+                    walkers.add(Walker{x + rng.uniform(-0.5, 0.5) as f32, rng.uniform(-WalkerReach, WalkerReach) as f32, speed, rng.choice(ClothesColors)});
+                }
+            }
+        }
+    }
+    return walkers;
+}
+
+// Where someone walking is at a time, and the way they look: round again at the ends of the street
+walkerAt :: (walker: Walker, time: f32) -> Vector3, f32 {
+    span := WalkerReach * 2;
+    z := math.fmodf(walker.start + WalkerReach + walker.speed * time, span);
+    if z < 0 { z += span; }
+    z -= WalkerReach;
+    // A step makes them bob a little
+    bob := math.fabsf(math.sinf(time * math.fabsf(walker.speed) * 4 + walker.start)) * 0.05;
+    angle: f32 = 0;
+    if walker.speed < 0 { angle = 180; }
+    return Vector3{walker.x, -0.4 + bob, z}, angle;
 }
