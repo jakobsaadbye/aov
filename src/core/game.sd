@@ -156,7 +156,7 @@ Game :: struct {
     banner:         Banner;
     feed:           [..]FeedLine;
     isPaused:       bool;
-    showHelp:       bool = true;
+    pauseScreen:    PauseScreen;            // What the pause menu shows
     debug:          DebugToggles;
     mouseGround:    ?Vector3;               // The point on the ground under the mouse
     hoveredAbility: int = -1;               // The slot of the ability whose icon the mouse is on, set by the HUD
@@ -192,7 +192,7 @@ Game :: struct {
     restarts:       int;                    // Games started, the first one too
     length:         GameLength = .medium;   // How many crossings win (match.sd)
     nextLength:     ?GameLength;            // Chosen while paused, for the next game
-    pauseRow:       int;                    // The setting the arrow keys change on the pause screen
+    pauseRow:       int;                    // The row of the pause menu the arrow keys are on (PauseRow)
     side:           Side = .left;           // Where everybody starts from, in this round
     winner:         int = -1;               // Who won, while the results are shown
     endLeft:        f32;                    // Seconds until the next game
@@ -383,30 +383,85 @@ update :: method (game: *Game, dt: f32) {
 handleKeys :: method (game: *Game) {
     game.camera.takesKeys = !game.keyboardTaken;
     if game.keyboardTaken { return; }
-    if IsKeyPressed(.p) || IsKeyPressed(.escape) {
-        game.isPaused = !game.isPaused;
-        game.sounds.setPaused(game.isPaused);
+    if game.isPaused && game.pauseScreen == .controls && (IsKeyPressed(.escape) || IsKeyPressed(.backspace)) {
+        game.pauseScreen = .menu;       // Back to the menu
+    } else if IsKeyPressed(.p) || IsKeyPressed(.escape) {
+        game.setPaused(!game.isPaused);
     }
-    if IsKeyPressed(.h)  { game.showHelp = !game.showHelp; }
+    // H shows the controls, or closes them
+    if IsKeyPressed(.h) { game.toggleControls(); }
     if IsKeyPressed(.f8) { game.saveRecordingNow(); }
-    if game.isPaused && game.replay == null {
-        // The settings of the next game (F5): up and down pick one, left and right change it
-        if IsKeyPressed(.up) || IsKeyPressed(.down) { game.pauseRow = 1 - game.pauseRow; }
-        step := 0;
-        if IsKeyPressed(.left)  { step = -1; }
-        if IsKeyPressed(.right) { step = 1; }
-        if step != 0 && game.pauseRow == 0 {
-            current := (game.nextDifficulty ?? game.difficulty) as int;
-            game.nextDifficulty = ((current + step + Difficulty.count) % Difficulty.count) as Difficulty;
-        }
-        if step != 0 && game.pauseRow == 1 {
-            current := (game.nextLength ?? game.length) as int;
-            game.nextLength = ((current + step + GameLength.count) % GameLength.count) as GameLength;
-        }
-    }
+    if game.isPaused && game.pauseScreen == .menu { game.handlePauseMenu(); }
     game.updateInspector();
     if game.replay != null { return; }      // A replay plays what was recorded
     if IsKeyPressed(.f5) { game.restartPending = true; }
+}
+
+PauseScreen :: enum {
+    menu,
+    controls,   // The keys and what they do
+}
+
+// The rows of the pause menu
+PauseRow :: enum {
+    bots,       // The difficulty of the bots of the next game
+    length,     // How long the next game is
+    controls,   // Opens the controls
+}
+
+setPaused :: method (game: *Game, paused: bool) {
+    game.isPaused = paused;
+    game.pauseScreen = .menu;
+    game.sounds.setPaused(paused);
+}
+
+// Pauses the game and shows the controls, or closes them and goes on
+toggleControls :: method (game: *Game) {
+    if game.isPaused && game.pauseScreen == .controls {
+        game.setPaused(false);
+        return;
+    }
+    if !game.isPaused { game.setPaused(true); }
+    game.pauseScreen = .controls;
+}
+
+// The menu while paused: up and down pick a row, left and right change the setting of the next game (F5), and Enter or
+// a click opens the controls. The mouse picks the row it is over
+handlePauseMenu :: method (game: *Game) {
+    rows := PauseRow.count as int;
+    if IsKeyPressed(.up)   { game.pauseRow = (game.pauseRow + rows - 1) % rows; }
+    if IsKeyPressed(.down) { game.pauseRow = (game.pauseRow + 1) % rows; }
+    mouse := GetMousePosition();
+    hovered := -1;
+    for row in 0..rows {
+        if CheckCollisionPointRec(mouse, pauseRowRect(row as int)) { hovered = row as int; }
+    }
+    if hovered >= 0 && (GetMouseDelta().x != 0 || GetMouseDelta().y != 0) { game.pauseRow = hovered; }
+
+    row := game.pauseRow as PauseRow;
+    if row == .controls {
+        clicked := hovered == PauseRow.controls as int && IsMouseButtonPressed(.left);
+        if IsKeyPressed(.enter) || IsKeyPressed(.kpEnter) || IsKeyPressed(.right) || clicked { game.pauseScreen = .controls; }
+        return;
+    }
+    if game.replay != null { return; }      // A replay has the settings it was recorded with
+    step := 0;
+    if IsKeyPressed(.left)  { step = -1; }
+    if IsKeyPressed(.right) { step = 1; }
+    // A click on the left half of a row goes back, on the right half on
+    if hovered == row as int && IsMouseButtonPressed(.left) {
+        rect := pauseRowRect(hovered);
+        step = 1;
+        if mouse.x < rect.x + rect.width / 2 { step = -1; }
+    }
+    if step != 0 && row == .bots {
+        current := (game.nextDifficulty ?? game.difficulty) as int;
+        game.nextDifficulty = ((current + step + Difficulty.count) % Difficulty.count) as Difficulty;
+    }
+    if step != 0 && row == .length {
+        current := (game.nextLength ?? game.length) as int;
+        game.nextLength = ((current + step + GameLength.count) % GameLength.count) as GameLength;
+    }
 }
 
 // One step of the game, unless it is paused: your orders, and the world moves on by dt seconds

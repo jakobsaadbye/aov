@@ -5,7 +5,8 @@ import math;
 import mem;
 use raylib;
 
-// The 2D overlay: the score, the card of the hero with its ability, the banner, the help and the debug numbers.
+// The 2D overlay: the score, the card of the hero with its ability, the banner, the minimap, the pause menu with the
+// controls, and the debug numbers.
 // The texts of a frame are made in an arena, which is cleared at the end of the frame
 
 PanelColor  :: Color{20, 24, 28, 200};
@@ -60,7 +61,7 @@ drawHud :: method (game: *Game, assets: *Assets) {
     if game.canSwitchView() { drawWatching(game); }
     drawBanner(game);
     drawTalentOffer(game, assets);
-    if game.showHelp      { drawHelp(); }
+    drawMinimap(game);
     if game.debug.overlay { drawDebug(game); }
     drawInspectorPanel(game);
     drawResults(game);
@@ -451,38 +452,44 @@ drawBanner :: (game: *Game) {
     drawTitle(banner.text, x, y + 1, size, ColorAlpha(banner.color, alpha));
 }
 
-HelpLine :: struct {
+// A key, and what it does, on the controls page
+ControlLine :: struct {
     keys: string;
     what: string;
 }
 
-drawHelp :: () {
-    lines := [
-        HelpLine{"Right click", "Walk there"},
-        HelpLine{"Q W E R", "The abilities"},
-        HelpLine{"Left click", "An ability's icon: cast it"},
-        HelpLine{"S", "Stop"},
-        HelpLine{"Y", "Lock or unlock the camera"},
-        HelpLine{"Space", "Camera to the hero"},
-        HelpLine{"Wheel", "Zoom"},
-        HelpLine{"M", "Music on or off"},
-        HelpLine{"P", "Pause"},
-        HelpLine{"F5", "New game"},
-        HelpLine{"F4", "Inspect the bots (Tab: next)"},
-        HelpLine{"Tab, 1-6", "Watch another (spectating)"},
-        HelpLine{"F1", "Console"},
-        HelpLine{"H", "Hide this"},
-    ];
-
-    lineHeight := 21;
-    panel := Rectangle{16, (GetScreenHeight() - lines.count * lineHeight - 40) as f32, 320, (lines.count * lineHeight + 22) as f32};
-    drawPanel(panel);
-    for line, i in lines {
-        y := panel.y as int + 11 + i as int * lineHeight;
-        drawText(line.keys, panel.x as int + 14, y, 16, {255, 210, 90, 255});
-        drawText(line.what, panel.x as int + 120, y, 16, DimColor);
-    }
+ControlGroup :: struct {
+    title: string;
+    lines: []ControlLine;
 }
+
+// In two columns: the first and third group on the left, the others on the right
+ControlGroups :: [
+    ControlGroup{"Your hero", [
+        ControlLine{"Right click", "Walk there"},
+        ControlLine{"Q W E R", "The abilities"},
+        ControlLine{"Left click", "An ability's icon: cast it"},
+        ControlLine{"S", "Stop"},
+    ]},
+    ControlGroup{"Camera", [
+        ControlLine{"Space", "To your hero"},
+        ControlLine{"Y", "Lock or unlock it"},
+        ControlLine{"Wheel", "Zoom"},
+        ControlLine{"Arrows", "Move it (also the edges)"},
+    ]},
+    ControlGroup{"The game", [
+        ControlLine{"Esc or P", "This menu, and pause"},
+        ControlLine{"H", "These controls"},
+        ControlLine{"F5", "New game"},
+        ControlLine{"M", "Music on or off"},
+    ]},
+    ControlGroup{"Watching and more", [
+        ControlLine{"Tab, 1-6", "Watch another (spectating)"},
+        ControlLine{"F4", "Inspect the bots (Tab: next)"},
+        ControlLine{"F8", "Save a recording"},
+        ControlLine{"F1", "Console"},
+    ]},
+];
 
 drawDebug :: (game: *Game) {
     camera := game.camera.view;
@@ -505,22 +512,37 @@ drawDebug :: (game: *Game) {
     }
 }
 
+PauseWidth  :: 620;
+PauseHeight :: 340;
+PauseRowHeight :: 52;
+
+// The pause menu, in the middle of the window
+pausePanel :: () -> Rectangle {
+    return {((GetScreenWidth() - PauseWidth) / 2) as f32, ((GetScreenHeight() - PauseHeight) / 2) as f32, PauseWidth as f32, PauseHeight as f32};
+}
+
+// Where a row of the pause menu is, to draw it and to click it
+pauseRowRect :: (row: int) -> Rectangle {
+    panel := pausePanel();
+    return {panel.x + 30, panel.y + 90 + (row * PauseRowHeight) as f32, (PauseWidth - 60) as f32, 44};
+}
+
 drawPaused :: (game: *Game) {
     DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), {0, 0, 0, 120});
+    if game.pauseScreen == .controls {
+        drawControls();
+        return;
+    }
     centerX := GetScreenWidth() / 2;
-    centerY := GetScreenHeight() / 2;
 
-    // A menu: a panel with the title on a plaque, and the settings of the next game in it
-    width := 620;
-    height := 290;
-    panel := Rectangle{(centerX - width / 2) as f32, (centerY - height / 2) as f32, width as f32, height as f32};
+    // A menu: a panel with the title on a plaque, the settings of the next game, and the controls
+    panel := pausePanel();
     uiPanel(panel);
     uiPlaque("Paused", centerX, panel.y as int - 26, 34);
     hint := "Press P or Esc to go on";
     drawText(hint, centerX - textWidth(hint, 18) / 2, panel.y as int + 34, 18, Parchment);
-    uiDivider(centerX, panel.y as int + 72, width - 80);
+    uiDivider(centerX, panel.y as int + 72, PauseWidth - 80);
 
-    // The settings of the next game: up and down pick one, left and right change it
     chosen := game.nextDifficulty ?? game.difficulty;
     name := Difficulty.names[chosen];
     length := game.nextLength ?? game.length;
@@ -528,19 +550,61 @@ drawPaused :: (game: *Game) {
     rows := [
         tprint("Bots:   <  %%  >", name.slice(0, 1).toUpper(), name.slice(1)),
         tprint("Game:   <  %%, first to %  >", lengthName.slice(0, 1).toUpper(), lengthName.slice(1), length.crossingsToWin()),
+        "Controls",
     ];
     for row, i in rows {
-        y := panel.y as int + 96 + i as int * 52;
+        rect := pauseRowRect(i as int);
+        y := rect.y as int + 6;
         color := Parchment;
         if i == game.pauseRow {
             color = UiGold;
-            DrawRectangle(panel.x as int + 30, y - 6, width - 60, 44, {255, 210, 110, 22});
+            DrawRectangleRec(rect, {255, 210, 110, 22});
         }
         drawTitle(row, centerX - titleWidth(row, 28) / 2, y, 28, color);
     }
-    note := "Up and down to pick, left and right to change";
+    note := "Up and down to pick, left and right to change, Enter for the controls";
     if chosen != game.difficulty || length != game.length { note = "From the next game: press F5"; }
-    drawText(note, centerX - textWidth(note, 16) / 2, panel.y as int + height - 44, 16, UiGoldDim);
+    drawText(note, centerX - textWidth(note, 16) / 2, panel.y as int + PauseHeight - 44, 16, UiGoldDim);
+}
+
+// The keys and what they do, in their groups, in two columns
+drawControls :: () {
+    centerX := GetScreenWidth() / 2;
+    lineHeight := 26;
+    titleHeight := 34;
+    groupGap := 18;
+    columnWidth := 400;
+
+    // The height of each column
+    heights: [2]int;
+    for group, g in ControlGroups {
+        column := g as int % 2;
+        if heights[column] > 0 { heights[column] += groupGap; }
+        heights[column] += titleHeight + group.lines.count as int * lineHeight;
+    }
+    width := columnWidth * 2 + 80;
+    height := 100 + math.max(heights[0], heights[1]) + 30;
+    panel := Rectangle{(centerX - width / 2) as f32, ((GetScreenHeight() - height) / 2) as f32, width as f32, height as f32};
+    uiPanel(panel);
+    uiPlaque("Controls", centerX, panel.y as int - 26, 34);
+    hint := "Esc to go back, H to go on";
+    drawText(hint, centerX - textWidth(hint, 18) / 2, panel.y as int + 34, 18, Parchment);
+    uiDivider(centerX, panel.y as int + 72, width - 80);
+
+    top := panel.y as int + 96;
+    ys := [top, top];
+    for group, g in ControlGroups {
+        column := g as int % 2;
+        x := panel.x as int + 40 + column * columnWidth;
+        if ys[column] > top { ys[column] += groupGap; }
+        drawTitle(group.title, x, ys[column], 22, UiGoldDim);
+        ys[column] += titleHeight;
+        for line in group.lines {
+            drawText(line.keys, x + 10, ys[column], 18, UiGold);
+            drawText(line.what, x + 140, ys[column], 18, Parchment);
+            ys[column] += lineHeight;
+        }
+    }
 }
 
 drawPanel :: (rect: Rectangle) {

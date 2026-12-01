@@ -26,15 +26,14 @@ toggleDebugOverlay :: (game: *core.Game) {
     game.debug.overlay = !game.debug.overlay;
 }
 
-@consoleCommand("Shows or hides the keys in the corner (H)")
+@consoleCommand("Shows the controls, or closes them (H)")
 toggleHelp :: (game: *core.Game) {
-    game.showHelp = !game.showHelp;
+    game.toggleControls();
 }
 
 @consoleCommand("Pauses the game, or goes on (P)")
 togglePause :: (game: *core.Game) {
-    game.isPaused = !game.isPaused;
-    game.sounds.setPaused(game.isPaused);
+    game.setPaused(!game.isPaused);
 }
 
 @consoleCommand("Starts the game again, with the same players (F5)")

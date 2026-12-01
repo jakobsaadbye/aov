@@ -70,7 +70,6 @@ ensureGame :: method (session: *Session) {
         session.saveRecording(old);
         game.sounds = old.sounds;       // The sounds are loaded once, and go on with the next game
         old.sounds = core.SoundPlayer{};
-        game.showHelp = old.showHelp;
         game.debug = old.debug;
         old.free();
     }
