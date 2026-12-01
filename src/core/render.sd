@@ -29,6 +29,7 @@ drawScene :: method (game: *Game, assets: *Assets) {
     DrawMesh(assets.outside, assets.outsideMaterial, MatrixTranslate(0, -0.4, 0));
     DrawMesh(assets.ground, assets.groundMaterial, MatrixIdentity());
     DrawMesh(assets.road, assets.roadMaterial, MatrixTranslate(0, 0.06, 0));
+    drawLaneSurfaces(assets);
     DrawMesh(assets.laneMarkings, assets.laneMarkingsMaterial, MatrixIdentity());
     drawGoalStrip(game.you().startSide.opposite(), day);
     drawSlicks(game);
@@ -88,6 +89,21 @@ drawScene :: method (game: *Game, assets: *Assets) {
     if game.debug.hitboxes { drawHitboxes(game); }
 }
 
+// The bus lanes, painted red, and the traffic islands: a raised curb with grass on top. Lit, so the shadows fall on them
+drawLaneSurfaces :: (assets: *Assets) {
+    for lane in 0..LaneCount {
+        x := laneCenter(lane as int);
+        switch laneKind(lane as int) {
+            case .car {}
+            case .bus { assets.drawBox({x, 0.075, 0}, {LaneWidth - 0.1, 0.02, RoadEnd * 2}, {150, 62, 52, 255}); }
+            case .island {
+                assets.drawBox({x, 0.15, 0}, {LaneWidth - 0.3, 0.3, RoadEnd * 2}, {176, 172, 164, 255});
+                assets.drawBox({x, 0.17, 0}, {LaneWidth - 1.3, 0.32, RoadEnd * 2}, {92, 138, 70, 255});
+            }
+        }
+    }
+}
+
 // The lines along the edges of the road, and dashed lines between the lanes: flat quads, made into one mesh once
 // (laneMarkingsMesh), so they are drawn at once
 LaneLineColor :: Color{235, 235, 225, 255};
@@ -102,6 +118,14 @@ laneMarkingRects :: () -> [..]Rectangle {
     dashes := (RoadEnd * 2 / DashPeriod) as int;
     for lane in 1..LaneCount {
         x := -RoadHalfWidth + LaneWidth * lane as f32;
+        left := laneKind(lane as int - 1);
+        right := laneKind(lane as int);
+        // A traffic island has its curb instead. A bus lane is kept apart from the car lanes by a solid line
+        if left == .island || right == .island { continue; }
+        if (left == .bus) != (right == .bus) {
+            rects.add(Rectangle{x - 0.18, -RoadEnd, 0.36, RoadEnd * 2});
+            continue;
+        }
         for i in 0..dashes {
             z := -RoadEnd + (i as f32 + 0.5) * DashPeriod;
             rects.add(Rectangle{x - 0.1, z - DashLength * 0.5, 0.2, DashLength});

@@ -12,6 +12,12 @@ The traffic all drives one way, from the top of the screen to the bottom. Every 
 straight through slower cars in its lane, and the cars are nearly as wide as their lanes, so there is nowhere to hide
 between them.
 
+The road has 16 car lanes, two bus lanes in the middle and two traffic islands (`LaneKinds` in `core/config.sd`). Only
+buses drive in the bus lanes, slowly and far apart, so they are easy to get over. On a traffic island no car drives and
+none can hit a hero: a place to wait for a gap. And it is a checkpoint: a hero that is run over after getting to an
+island comes back on it, not at the start, so getting far still counts after a death. A crossing starts a new round
+from the side for everyone.
+
 ## Running it
 
 With `saad` on the PATH (see the readme of Saad):
@@ -349,10 +355,11 @@ kill for the one that shoved. `core/match.sd` has all of this.
 
 ## The city
 
-The motorway has 32 lanes and runs through a city. Heroes start on the pavement on either side, past a row of street
-lamps along the walls and trees in planters, with benches, hydrants and bins; past the field are blocks of offices,
-brick apartments, shops with awnings and towers, with streets between them (`core/scenery.sd`). It is only for the eye:
-nothing walks into it.
+The motorway runs through a city. Heroes start on the pavement on either side, past a row of street
+lamps along the walls and trees in planters, with benches, a bus stop and a painted start zone at the start, and a zebra
+crossing at each opening; past the field are blocks of offices, brick apartments, shops with awnings and towers, with
+streets between them, where cars are parked and people walk (`core/scenery.sd`). It is only for the eye: nothing walks
+into it.
 
 ## Hazards
 
@@ -515,7 +522,7 @@ thinks in three parts, which can each be changed on its own:
    so it waits for a gap where it must and has far fewer states. Its heuristic is the distance around the walls to the
    goal, made once for each side and size of hero, so the search only spreads out where the cars make it.
 
-   The road is 32 lanes wide, so a way all the way across is seldom known yet. Then the plan goes to the state furthest
+   The road is 20 lanes wide, so a way all the way across is seldom known yet. Then the plan goes to the state furthest
    across (a meter across the road counts for more than one along it, and the top and the bottom of the field count
    against it) from which the bot can stay alive for a while from now (the gene `survive`): by waiting there, or by a way
    on from there, which the search finds back from the leaves of its tree. So it doesn't walk into a corner, e.g in front
@@ -575,14 +582,14 @@ it was.
 Every difficulty plays the trained genome. Expert plays it as it is; hard, normal and easy with a handicap (`difficulty.sd`):
 slower to react, planning less often, later to dodge, less keen on abilities and enemies, and hesitant: it waits for
 bigger gaps than it needs. `bot_arena.sd --mixed` plays a bot of each difficulty in every game, in a different seat each
-game, and says how each did. With the trained genome, 20 games of 180 s on the 32 lanes:
+game, and says how each did. With the trained genome, 20 games of 180 s on the road of 20 lanes:
 
 | Difficulty | Across | Run over | Kills | Fitness a game |
 |------------|-------:|---------:|------:|---------------:|
-| easy       | 1      | 41       | 0     | 0.4            |
-| normal     | 2      | 34       | 0     | 5.0            |
-| hard       | 6      | 43       | 1     | 8.3            |
-| expert     | 11     | 32       | 5     | 15.2           |
+| easy       | 6      | 21       | 7     | 6.2            |
+| normal     | 8      | 33       | 10    | 7.9            |
+| hard       | 24     | 41       | 19    | 19.4           |
+| expert     | 36     | 47       | 11    | 26.4           |
 
 ### The inspector
 

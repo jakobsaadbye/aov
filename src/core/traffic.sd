@@ -156,8 +156,10 @@ setLevel :: method (traffic: *Traffic, level: int, rng: *random.Random) {
     traffic.level = math.min(level, MaxLevel);
     speedUp := 1 + SpeedUpPerLevel * traffic.level as f32;
 
-    for *lane in traffic.lanes {
+    for *lane, i in traffic.lanes {
         lane.speed = rng.uniform(MinCarSpeed, MaxCarSpeed) as f32 * speedUp;
+        // The buses keep to their pace, whatever the level: their lanes stay easy
+        if laneKind(i as int) == .bus { lane.speed = BusLaneSpeed; }
     }
 
     // The cars on the road speed up too
@@ -245,12 +247,21 @@ update :: method (traffic: *Traffic, dt: f32, rng: *random.Random, slowZones: []
     traffic.updateEvents(dt, rng);
 
     for *lane, i in traffic.lanes {
+        kind := laneKind(i as int);
+        if kind == .island {
+            lane.spawnTimer = NoCarsEver;      // So the forecast of the bots knows none comes
+            continue;
+        }
         lane.spawnTimer -= dt;
         if lane.spawnTimer > 0 { continue; }
 
         traffic.spawn(i as int, rng);
 
-        // The time to the next car shrinks as the levels go up, and in rush hour
+        // The time to the next car shrinks as the levels go up, and in rush hour. The buses come far apart, always
+        if kind == .bus {
+            lane.spawnTimer = (rng.uniform(BusGapLow, BusGapHigh) as f32 + BusLength) / lane.speed;
+            continue;
+        }
         gap := rng.uniform(MinSpawnGap, MaxSpawnGap) as f32 * gapShrink(traffic.level) * traffic.rushGap();
         lane.spawnTimer = (gap + CarLength) / lane.speed;
     }
@@ -260,12 +271,27 @@ update :: method (traffic: *Traffic, dt: f32, rng: *random.Random, slowZones: []
 MinSpawnGap :: 8.0;
 MaxSpawnGap :: 50.0;
 
+// The bus lanes: the buses drive slowly, at the same pace, and far apart
+BusLaneSpeed :: 7.0;
+BusGapLow    :: 70.0;
+BusGapHigh   :: 150.0;
+BusColor     :: Color{205, 55, 45, 255};      // The red of the city's buses. Bent's night bus is yellow
+
+NoCarsEver :: 1000000.0;     // The time to the next car of a traffic island
+
 // How much faster or slower than its lane a new car drives, at the most. A truck drives at 0.8 of that
 MinSpawnSpeed :: 0.8 * 0.8;
 MaxSpawnSpeed :: 1.2;
 
 gapShrink :: (level: int) -> f32 {
     return 1 - 0.03 * level as f32;
+}
+
+// The shortest time between two cars of a lane, for the forecast of the bots, by the kind of lane
+minSpawnGapOf :: (traffic: *Traffic, lane: int) -> f32 {
+    speed := traffic.lanes[lane].speed;
+    if laneKind(lane) == .bus { return (BusGapLow + BusLength) / speed; }
+    return minSpawnGap(traffic, speed);
 }
 
 // The shortest time between two cars of a lane, for the forecast of the bots: as in rush hour when it is coming
@@ -286,6 +312,14 @@ spawn :: method (traffic: *Traffic, lane: int, rng: *random.Random) {
     speed := traffic.lanes[lane].speed * rng.uniform(MinSpawnSpeed / 0.8, MaxSpawnSpeed) as f32;
     if kind == .truck { speed *= 0.8; }
 
+    // A bus lane has buses, all at its pace
+    color := rng.choice(CarColors);
+    if laneKind(lane) == .bus {
+        kind = .bus;
+        speed = traffic.lanes[lane].speed;
+        color = BusColor;
+    }
+
     for *car in traffic.cars {
         if car.isActive { continue; }
 
@@ -294,7 +328,7 @@ spawn :: method (traffic: *Traffic, lane: int, rng: *random.Random) {
             kind:     kind,
             lane:     lane,
             z:        -RoadEnd - kind.length() * 0.5,
-            color:    rng.choice(CarColors),
+            color:    color,
             speed:    speed,
             layer:    traffic.lanes[lane].spawned % 4,
         };
@@ -349,6 +383,7 @@ setPace :: method (traffic: *Traffic, first: int, last: int, pace: f32, duration
 
 // Pushes a car into another lane: it slides over, and is in its new lane at once
 moveToLane :: method (traffic: *Traffic, index: int, lane: int) {
+    if !isRoadLane(lane) { return; }      // Not onto a traffic island, or off the road: it stays where it is
     car := &traffic.cars[index];
     lane = math.clamp(lane, 0, LaneCount - 1);
     if lane == car.lane { return; }

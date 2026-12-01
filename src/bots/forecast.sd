@@ -18,7 +18,7 @@ use raylib;
 // isn't stopped by the walls. Times are seconds from when it is made.
 
 CellSize        :: 1.5;
-GridColumns     :: 171;         // MapHalfWidth * 2 / CellSize, rounded up
+GridColumns     :: 123;         // MapHalfWidth * 2 / CellSize, rounded up (simulation_test.sd checks it)
 GridRows        :: 86;          // MapHalfLength * 2 / CellSize, rounded up
 GridCells       :: GridColumns * GridRows;
 ForecastHorizon :: 24.0;        // Seconds ahead: about as long as a car on the road stays on it
@@ -494,17 +494,23 @@ trafficSnapshot :: (game: *Game) -> *TrafficSnapshot {
         soonest := lane.spawnTimer;
         if game.traffic.rush == .coming { soonest *= RushGap; }
         next := Car{isActive: true, kind: .truck, lane: i as int, z: -RoadEnd - TruckLength * 0.5, speed: lane.speed * MaxSpawnSpeed};
+        slowest := lane.speed * MinSpawnSpeed;
+        if laneKind(i as int) == .bus {
+            // A bus lane: a bus at the pace of the lane
+            next = Car{isActive: true, kind: .bus, lane: i as int, z: -RoadEnd - BusLength * 0.5, speed: lane.speed};
+            slowest = lane.speed;
+        }
         fast := trajectoryOf(game, next, soonest, zones, buses);
         // Leaving: the slowest it can be, a truck. Else a plan that goes right behind it, before anything more is known
         // of the lane, can find the way blocked when the car is spawned
-        next.speed = lane.speed * MinSpawnSpeed;
+        next.speed = slowest;
         slow := trajectoryOf(game, next, lane.spawnTimer, zones, buses);
         fast.leaveWith = snapshot.slowSpawns.count as int;
         snapshot.slowSpawns.add(slow);
         snapshot.lanes[i].add(fast);
 
         // The one after it can't come sooner than the shortest gap
-        snapshot.unknownFrom[i] = lane.spawnTimer + minSpawnGap(&game.traffic, lane.speed);
+        snapshot.unknownFrom[i] = lane.spawnTimer + minSpawnGapOf(&game.traffic, i as int);
         snapshot.fastest[i] = lane.speed * MaxSpawnSpeed;
     }
     return snapshot;

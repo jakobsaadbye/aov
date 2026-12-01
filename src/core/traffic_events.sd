@@ -101,9 +101,16 @@ rushGap :: method (traffic: *Traffic) -> f32 {
     return 1;
 }
 
-// The siren: ambulances come down the lane and the ones on each side of it in a moment
+// The siren: ambulances come down the lane and the ones on each side of it in a moment. Three car lanes next to each
+// other: the nearest to the lane asked for, as no ambulance drives on a traffic island or in a bus lane
 sirenFor :: method (traffic: *Traffic, lane: int) {
-    traffic.emergencyLane = math.clamp(lane, 1, LaneCount - 2);
+    best := -1;
+    for middle in 1..LaneCount - 1 {
+        if laneKind(middle - 1) != .car || laneKind(middle) != .car || laneKind(middle + 1) != .car { continue; }
+        if best < 0 || math.fabsf((middle - lane) as f32) < math.fabsf((best - lane) as f32) { best = middle as int; }
+    }
+    if best < 0 { return; }
+    traffic.emergencyLane = best;
     traffic.emergencyIn = EmergencyWarning;
 }
 

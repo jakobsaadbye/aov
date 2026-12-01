@@ -76,7 +76,7 @@ castRemoteControl :: (game: *Game, caster: int, ability: *Ability, target: Vecto
     if car.kind == .ambulance || car.kind == .bus { return false; }
     away: f32 = 1;
     if hero.position.x > car.x() { away = -1; }
-    if car.lane + (away as int) * ability.count < 0 || car.lane + (away as int) * ability.count >= LaneCount { away = -away; }
+    if !isRoadLane(car.lane + (away as int) * ability.count) { away = -away; }
     game.traffic.moveToLane(index, car.lane + (away as int) * ability.count);
     game.effects.particles.emit(.sparks, car.position() + Vector3{0, car.height() + 0.5, 0}, 10, tint: {120, 220, 255, 255});
     return true;
