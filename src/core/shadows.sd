@@ -9,21 +9,23 @@ use raylib;
 // up in it: when something is nearer the sun there, the point is in its shade. The trees sway in their shadows too.
 //
 // The texture keeps the depth packed into its red, green and blue, as raylib only makes render textures with a color.
-// It covers the ground round the middle of the view, and moves with the camera in steps of a texel, so the edges of the
-// shadows don't crawl as it pans.
+// It covers the ground the camera sees, and no more, so its texels are small, and moves with the camera in steps of a
+// texel, so the edges of the shadows don't crawl as it pans. The shader looks a point up a little off its surface, along
+// its normal, so a surface doesn't shade itself in stripes, and blends between texels, so the edges are soft and smooth.
 
-ShadowMapSize  :: 2048;
+ShadowMapSize  :: 4096;
 ShadowDistance :: 300.0;    // How far back towards the sun the light's camera is from the middle of the view
 ShadowNear     :: 1.0;
 ShadowFar      :: 700.0;
 ShadowSlot     :: 10;       // The texture unit the lit shader reads the shadow map from
-ShadowBias     :: 0.12;     // Meters a point may be behind what the map has, and still be lit: no shadow acne
+ShadowBias     :: 0.05;     // Meters a point may be behind what the map has, and still be lit, besides the normal offset
 
 ShadowMap :: struct {
     target:         RenderTexture;
     viewProj:       Matrix;         // From the world to the shadow map, of the last time it was drawn
     passLocation:   int;
     matrixLocation: int;
+    texelLocation:  int;            // Of the size of a texel on the ground, in meters, for the offset along the normal
 }
 
 newShadowMap :: (lighting: *Lighting) -> ShadowMap {
@@ -33,6 +35,7 @@ newShadowMap :: (lighting: *Lighting) -> ShadowMap {
     shader := lighting.shader;
     map.passLocation = GetShaderLocation(shader, "shadowPass");
     map.matrixLocation = GetShaderLocation(shader, "lightViewProj");
+    map.texelLocation = GetShaderLocation(shader, "shadowWorldTexel");
     slot := ShadowSlot;
     SetShaderValue(shader, GetShaderLocation(shader, "shadowMap"), &slot, .int);
     texel: f32 = 1.0 / ShadowMapSize;
@@ -46,18 +49,37 @@ unloadShadowMap :: (map: *ShadowMap) {
     UnloadRenderTexture(map.target);
 }
 
-// The camera of the sun, square on, over the ground round a point: half as wide as the ground it sees
+ShadowUp :: Vector3{0, 0, -1};
+
+// The camera of the sun, square on, over the ground the camera sees: the corners of the window on the ground, as the sun
+// sees them, and a margin. Half as wide as what it sees, in steps of 8 meters, so zooming doesn't make the shadows
+// crawl, and moved only in whole texels across the sun's view, so they stay put on the ground as the camera pans
 @private
-shadowCamera :: (direction: Vector3, focus: Vector3, half: f32) -> Camera3D {
-    up := Vector3{0, 0, -1};
-    // Moved only in whole texels across the sun's view, so the shadows stay put on the ground as the camera pans
-    still := MatrixLookAt(direction * -ShadowDistance, {0, 0, 0}, up);
-    local := Vector3Transform(focus, still);
+shadowCamera :: (game: *Game, direction: Vector3) -> Camera3D, f32 {
+    still := MatrixLookAt(direction * -ShadowDistance, {0, 0, 0}, ShadowUp);
+    focus := game.camera.focus;
+    low := Vector3Transform(focus, still);
+    high := low;
+    width := GetScreenWidth() as f32;
+    height := GetScreenHeight() as f32;
+    corners := [Vector2{0, 0}, Vector2{width, 0}, Vector2{width, height}, Vector2{0, height}];
+    for corner in corners {
+        ground := game.camera.groundPoint(corner);
+        point := focus + (focus - game.camera.view.position).normalize() * 200;     // Towards the horizon: far
+        if ground.hasValue() { point = ground.value(); }
+        local := Vector3Transform(point, still);
+        low = {math.min(low.x, local.x), math.min(low.y, local.y), 0};
+        high = {math.max(high.x, local.x), math.max(high.y, local.y), 0};
+    }
+    half := math.max(high.x - low.x, high.y - low.y) * 0.5 + 12;
+    half = math.clamp(math.ceilf(half / 8) * 8, 40, 260);
+    center := (low + high) * 0.5;
     texel := half * 2 / ShadowMapSize;
-    local.x = math.roundf(local.x / texel) * texel;
-    local.y = math.roundf(local.y / texel) * texel;
-    center := Vector3Transform(local, MatrixInvert(still));
-    return Camera3D{position: center - direction * ShadowDistance, target: center, up: up, fovy: half * 2, projection: .orthographic};
+    center.x = math.roundf(center.x / texel) * texel;
+    center.y = math.roundf(center.y / texel) * texel;
+    center.z = Vector3Transform(focus, still).z;
+    world := Vector3Transform(center, MatrixInvert(still));
+    return Camera3D{position: world - direction * ShadowDistance, target: world, up: ShadowUp, fovy: half * 2, projection: .orthographic}, half;
 }
 
 // Draws what casts a shadow into the shadow map, from the sun's side, before the scene. The lit shader writes depths
@@ -66,12 +88,12 @@ drawShadowMap :: method (game: *Game, assets: *Assets, day: Daytime) {
     map := &assets.shadows;
     lighting := &assets.lighting;
 
-    // Round the middle of the view, as far as the camera sees, in steps so zooming doesn't make the shadows crawl
-    half := math.ceilf((game.camera.distance * 1.15 + 25) / 10) * 10;
-    focus := game.camera.focus;
-    camera := shadowCamera(day.sunDirection, focus, half);
+    camera, half := shadowCamera(game, day.sunDirection);
+    focus := camera.target;
     view := MatrixLookAt(camera.position, camera.target, camera.up);
     map.viewProj = view * MatrixOrtho(-half, half, -half, half, ShadowNear, ShadowFar);
+    texel := half * 2 / ShadowMapSize;
+    SetShaderValue(lighting.shader, map.texelLocation, &texel, .float);
 
     // The map isn't read while it is drawn into
     rlActiveTextureSlot(ShadowSlot);

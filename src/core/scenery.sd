@@ -5,8 +5,8 @@ import random;
 use raylib;
 
 // The city around the motorway: on the pavement on both sides, street lamps along the walls, trees in planters, benches,
-// hydrants and bins, manholes, planters with flowers and bike racks; at the start of each side a bus stop and a painted
-// start zone, and at each opening a zebra crossing with barriers and bollards; past the field, blocks of buildings with
+// manholes, planters with flowers and bike racks; at the start of each side a bus stop and a painted start zone, and at
+// each opening a zebra crossing, with a lamp on each side of it; past the field, blocks of buildings with
 // streets between them, cars parked along them and people walking on their pavements. It is only for the eye: nothing
 // walks into it. The models are made by tools/make_models.py
 
@@ -46,7 +46,7 @@ modelExtent :: (kind: SceneryKind) -> Vector2 {
         case .brick   => Vector2{BuildingSize, 17};
         case .shop    => Vector2{BuildingSize, 10};
         case .tower   => Vector2{BuildingSize, 51};
-        case .lamp    => Vector2{5, 7};
+        case .lamp    => Vector2{5, 10.5};
         case .tree    => Vector2{5, 7};
         case .bench   => Vector2{2.5, 1.2};
         case .hydrant => Vector2{1, 1.2};
@@ -85,13 +85,19 @@ newScenery :: (seed: u64) -> [..]Decoration {
     // On the pavement of both sides of the road
     pavement := RoadHalfWidth + WallWidth;
     for side in [-1.0, 1.0] {
-        // Lamps along the walls, their arms over the road
+        // Tall lamps along the walls, their arms over the road: one on each side of the opening, none in it, and the others
+        // spread along the rest of the wall
         lampAngle: f32 = 0;
         if side > 0 { lampAngle = 180; }
-        z := -MapHalfLength + 6;
-        while z < MapHalfLength {
-            add(&scenery, .lamp, side * (pavement + 1.5), z, lampAngle, {1, 1, 1});
-            z += 18;
+        lampSize := Vector3{1.15, LampHeight, 1.15};
+        opening := openingOf(side);
+        flank := OpeningLength * 0.5 + 3;
+        add(&scenery, .lamp, side * (pavement + 1.5), opening - flank, lampAngle, lampSize);
+        add(&scenery, .lamp, side * (pavement + 1.5), opening + flank, lampAngle, lampSize);
+        z := -MapHalfLength + 4;
+        while z < MapHalfLength - 2 {
+            if math.fabsf(z - opening) > flank + 8 { add(&scenery, .lamp, side * (pavement + 1.5), z, lampAngle, lampSize); }
+            z += 17;
         }
         // Trees in planters along the far edge, with benches between some of them, but not where the bus stop is
         z = -MapHalfLength + 4;
@@ -111,16 +117,6 @@ newScenery :: (seed: u64) -> [..]Decoration {
         add(&scenery, .busStop, side * (MapHalfWidth - 2), BusStopZ, stopAngle, {1, 1, 1});
         add(&scenery, .bikeRack, side * (MapHalfWidth - 2), BusStopZ + 7.5, 0, {1, 1, 1});
 
-        // The zebra crossing at the opening of this side's wall: barriers at its ends, and bollards along it
-        opening := openingOf(side);
-        crossX := side * (pavement + 6);
-        add(&scenery, .barrier, crossX, opening - OpeningLength * 0.5 - 1.5, 0, {1, 1, 1});
-        add(&scenery, .barrier, crossX, opening + OpeningLength * 0.5 + 1.5, 0, {1, 1, 1});
-        for k in [-1.0, 1.0] {
-            add(&scenery, .bollard, side * (pavement + 1.2), opening + k * (OpeningLength * 0.5 + 0.8), 0, {1, 1, 1});
-            add(&scenery, .bollard, side * (pavement + 11.5), opening + k * (OpeningLength * 0.5 + 0.8), 0, {1, 1, 1});
-        }
-
         // Planters at the ends of the pavement, and manholes in it
         for end in [-1.0, 1.0] {
             add(&scenery, .planter, side * (pavement + 16), end * (MapHalfLength - 3), 90, {1, 1, 1});
@@ -129,12 +125,14 @@ newScenery :: (seed: u64) -> [..]Decoration {
             add(&scenery, .manhole, side * rng.uniform(pavement + 5, MapHalfWidth - 8) as f32, rng.uniform(-MapHalfLength + 4, MapHalfLength - 4) as f32,
                 rng.uniform(0, 360) as f32, {1, 1, 1});
         }
-        // Hydrants and bins here and there
+
+        // The hydrants and bins that were here were taken away. Their random numbers are still drawn, so the rest of the
+        // city (the buildings' kinds, heights and turns) stays as it was
         for 0..6 {
-            kind := SceneryKind.hydrant;
-            if rng.chance(0.5) { kind = .bin; }
-            add(&scenery, kind, side * rng.uniform(pavement + 4, MapHalfWidth - 6) as f32, rng.uniform(-MapHalfLength, MapHalfLength) as f32,
-                rng.uniform(0, 360) as f32, {1, 1, 1});
+            rng.chance(0.5);
+            rng.uniform(0, 1);
+            rng.uniform(0, 1);
+            rng.uniform(0, 1);
         }
     }
 
@@ -192,6 +190,7 @@ cityBlocks :: () -> [..]Rectangle {
 
 // The bulb of a street lamp, in the model: at the end of its arm (tools/make_models.py make_lamp)
 LampBulb :: Vector3{1.65, 6.86, 0};
+LampHeight :: 1.45;         // Times the model: the lamps stand tall over the road
 
 // Where the bulbs of the street lamps are
 lampBulbs :: (scenery: []Decoration) -> [..]Vector3 {
@@ -200,8 +199,9 @@ lampBulbs :: (scenery: []Decoration) -> [..]Vector3 {
         if decoration.kind != .lamp { continue; }
         angle := decoration.angle * Deg2Rad;
         // Turned round y as raylib turns the model
-        offset := Vector3{LampBulb.x * math.cosf(angle) + LampBulb.z * math.sinf(angle), LampBulb.y, -LampBulb.x * math.sinf(angle) + LampBulb.z * math.cosf(angle)};
-        bulbs.add(decoration.position + offset * decoration.size.x);
+        bulb := Vector3{LampBulb.x * decoration.size.x, LampBulb.y * decoration.size.y, LampBulb.z * decoration.size.z};
+        offset := Vector3{bulb.x * math.cosf(angle) + bulb.z * math.sinf(angle), bulb.y, -bulb.x * math.sinf(angle) + bulb.z * math.cosf(angle)};
+        bulbs.add(decoration.position + offset);
     }
     return bulbs;
 }
