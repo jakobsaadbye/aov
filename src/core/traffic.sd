@@ -106,6 +106,7 @@ Traffic :: struct {
     hasEvents:     bool;        // Not while the road is filled at the start
     rush:          RushPhase;
     rushLeft:      f32;         // Seconds left of the phase
+    rushFor:       f32;         // Seconds since the phase started, for how long it may still last (rushWindow)
     nextEmergency: f32;         // Seconds to the next siren
     emergencyLane: int = -1;    // The middle lane of the ambulances that come, after their siren
     emergencyIn:   f32;         // and the seconds until it is on the road

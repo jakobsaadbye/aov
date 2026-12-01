@@ -5,10 +5,14 @@ use raylib;
 
 // The minimap in the bottom left corner: the field from above, as the camera sees it (x to the right, z down), with
 // every player's hero as an arrow in its color that points where it looks. It is there to see at a glance how far
-// across the others are. The part of the field the camera shows is outlined
+// across the others are. The lanes of ambulances flash on it from their siren on, and the road glows in a rush hour.
+// To its right, a timer says when the next rush hour can come.
+//
+// It grows with the window: 510 by 255 pixels in a window 1080 high
 
-MinimapWidth  :: 340;       // The field, in pixels: as long as it is wide, twice
-MinimapHeight :: 170;
+MinimapHeightShare :: 0.236;    // Of the height of the window. The field is twice as wide as it is high
+MinimapMinHeight   :: 170;
+MinimapMaxHeight   :: 360;
 MinimapMargin :: 16;        // From the corner of the window
 MinimapFrame  :: 12;        // The frame of the panel around the field
 
@@ -17,16 +21,25 @@ MinimapFrame  :: 12;        // The frame of the panel around the field
 @private MinimapLane     :: Color{255, 255, 255, 46};
 @private MinimapCurb     :: Color{200, 196, 180, 255};
 @private MinimapWall     :: Color{196, 168, 124, 255};
-@private MinimapView     :: Color{255, 240, 210, 110};
+@private MinimapCar      :: Color{150, 156, 166, 120};    // Every car: the heroes are the only colors on the minimap
+@private MinimapRush :: Color{255, 150, 40, 255};           // Rush hour, on the minimap and the timer
 
 // Where the field is drawn
 minimapField :: () -> Rectangle {
+    height := math.clamp(GetScreenHeight() as f32 * MinimapHeightShare, MinimapMinHeight, MinimapMaxHeight);
+    height = math.floorf(height);
     return {
         (MinimapMargin + MinimapFrame) as f32,
-        (GetScreenHeight() - MinimapMargin - MinimapFrame - MinimapHeight) as f32,
-        MinimapWidth as f32,
-        MinimapHeight as f32,
+        GetScreenHeight() as f32 - MinimapMargin - MinimapFrame - height,
+        height * 2,
+        height,
     };
+}
+
+// How big the arrows are: as big as they were on a minimap 170 high, times how much bigger it is now
+@private
+minimapScale :: (field: Rectangle) -> f32 {
+    return field.height / MinimapMinHeight;
 }
 
 // A point of the ground (x, z) on the minimap
@@ -38,9 +51,15 @@ toMinimap :: (field: Rectangle, ground: Vector2) -> Vector2 {
     };
 }
 
+// The panel around the field
+minimapFrame :: () -> Rectangle {
+    field := minimapField();
+    return {field.x - MinimapFrame, field.y - MinimapFrame, field.width + MinimapFrame * 2, field.height + MinimapFrame * 2};
+}
+
 drawMinimap :: (game: *Game) {
     field := minimapField();
-    frame := Rectangle{field.x - MinimapFrame, field.y - MinimapFrame, field.width + MinimapFrame * 2, field.height + MinimapFrame * 2};
+    frame := minimapFrame();
     uiPanel(frame, 0.6);
 
     // The ground: the pavement on both sides, and the road between them with its lanes
@@ -60,6 +79,7 @@ drawMinimap :: (game: *Game) {
     }
     DrawRectangleRec({road.x - 1, road.y, 1, road.height}, MinimapCurb);
     DrawRectangleRec({road.x + road.width, road.y, 1, road.height}, MinimapCurb);
+    drawMinimapRush(game, road);
 
     // The walls, with their openings
     for wall in game.world.walls {
@@ -71,7 +91,7 @@ drawMinimap :: (game: *Game) {
     }
 
     drawMinimapCars(game, field);
-    drawMinimapView(game, field);
+    drawMinimapAmbulances(game, field);
 
     // The heroes: yours last, so it is on top
     for _, i in game.players {
@@ -81,15 +101,154 @@ drawMinimap :: (game: *Game) {
 
     // A thin dark line inside the frame, so the field looks set into it
     DrawRectangleLinesEx(field, 1, {0, 0, 0, 160});
+
+    drawRushTimer(game, frame);
 }
 
-// The traffic, faint, in the colors of the cars: it shows where the gaps are without drawing the eye from the heroes
+// The road glows while a rush hour is coming, and stays lit while it is on
+@private
+drawMinimapRush :: (game: *Game, road: Rectangle) {
+    traffic := &game.traffic;
+    if traffic.rush == .calm { return; }
+    alpha: f32 = 0.22;
+    if traffic.rush == .coming {
+        alpha = 0.08 + 0.14 * (math.sinf(game.time * 6) + 1) * 0.5;
+    }
+    DrawRectangleRec(road, ColorAlpha(MinimapRush, alpha));
+    DrawRectangleLinesEx(road, 2, ColorAlpha(MinimapRush, alpha * 3));
+}
+
+// The lanes of the ambulances: from the siren on, arrows run down them in red and blue, the way the ambulances will
+// come. Then the ambulances themselves, flashing, and their lanes stay lit until they have gone
+@private
+drawMinimapAmbulances :: (game: *Game, field: Rectangle) {
+    traffic := &game.traffic;
+    laneWidth := LaneWidth / (MapHalfWidth * 2) * field.width;
+    if traffic.emergencyLane >= 0 {
+        first, last := traffic.emergencyLanes();
+        for lane in first...last {
+            x := toMinimap(field, {laneCenter(lane), 0}).x;
+            color := flashColor(game.time, (lane - first) as f32 * 0.5);
+            DrawRectangleRec({x - laneWidth / 2, field.y, laneWidth, field.height}, ColorAlpha(color, 0.25));
+            // Arrows down the lane, in a wave
+            step := laneWidth * 1.6;
+            shift := math.fmodf(game.time * 40, step);
+            y := field.y + shift - step;
+            while y < field.y + field.height {
+                if y > field.y {
+                    half := laneWidth * 0.45;
+                    tip := Vector2{x, math.min(y + half, field.y + field.height)};
+                    drawTriangleEitherWay(tip, {x - half, y}, {x + half, y}, ColorAlpha(color, 0.85));
+                }
+                y += step;
+            }
+        }
+    }
+
+    scaleZ := field.height / (MapHalfLength * 2);
+    for car in traffic.cars {
+        if !car.isActive || car.kind != .ambulance { continue; }
+        center := toMinimap(field, {laneCenter(car.lane) + car.shift, car.z});
+        color := flashColor(game.time, car.lane as f32 * 0.5);
+        // Its lane, while it is on the field or coming to it
+        if car.z < MapHalfLength {
+            DrawRectangleRec({center.x - laneWidth / 2, field.y, laneWidth, field.height}, ColorAlpha(color, 0.14));
+        }
+        length := math.max(car.length() * scaleZ, 3);
+        rect := Rectangle{center.x - laneWidth * 0.45, center.y - length / 2, laneWidth * 0.9, length};
+        top := math.max(rect.y, field.y);
+        bottom := math.min(rect.y + rect.height, field.y + field.height);
+        if bottom <= top { continue; }
+        DrawRectangleRec({rect.x - 1, top - 1, rect.width + 2, bottom - top + 2}, {255, 255, 255, 220});
+        DrawRectangleRec({rect.x, top, rect.width, bottom - top}, color);
+    }
+}
+
+RushTimerWidth  :: 250;
+RushTimerHeight :: 60;
+
+// To the right of the minimap, at its top: when the next rush hour can come, like the respawn of a boss in a MOBA.
+// Only what a player could know: the soonest and the latest, from how long it has been calm
+drawRushTimer :: (game: *Game, frame: Rectangle) {
+    traffic := &game.traffic;
+    if !traffic.hasEvents { return; }
+    // At the top of the minimap, but kept above the card of the hero in the middle
+    y := math.min(frame.y, (GetScreenHeight() - HeroCardHeight - 10 - 6 - RushTimerHeight) as f32);
+    panel := Rectangle{frame.x + frame.width + 10, y, RushTimerWidth, RushTimerHeight};
+    uiPanel(panel, 0.6);
+    x := panel.x as int + 16;
+    top := panel.y as int + 10;
+
+    soonest, latest := traffic.rushWindow();
+    title := "Rush hour";
+    line := "";
+    lineColor := Parchment;
+    fill: f32 = 0;          // Of the bar: how far the calm is, or how much of the rush hour is left
+    windowFrom: f32 = 0;    // The part of the bar where it can come, from 0 to 1
+    windowTo: f32 = 1;
+    switch traffic.rush {
+        case .calm {
+            if soonest > RushWarning + 0.5 {
+                line = tprint("in % to % s", math.ceilf(soonest) as int, math.ceilf(latest) as int);
+            } else {
+                line = tprint("any moment, at the latest in % s", math.ceilf(latest) as int);
+                lineColor = UiGold;
+            }
+            total := RushCalmHigh + RushWarning;
+            fill = (traffic.rushFor) / total;
+            windowFrom = RushCalmLow / total;
+            windowTo = 1;
+        }
+        case .coming {
+            line = tprint("in % s!", math.ceilf(soonest) as int);
+            lineColor = MinimapRush;
+            fill = 1;
+            windowFrom = 0;
+            windowTo = 1;
+        }
+        case .rush {
+            title = "Rush hour now!";
+            line = tprint("over in % to % s", math.ceilf(soonest) as int, math.ceilf(latest) as int);
+            lineColor = MinimapRush;
+            fill = math.clamp(latest / RushLengthHigh, 0, 1);
+            windowFrom = 0;
+            windowTo = RushLengthLow / RushLengthHigh;
+        }
+    }
+
+    // A clock face, in the rush hour color when it is on or coming
+    face := MinimapRush;
+    if traffic.rush == .calm { face = UiGoldDim; }
+    clock := Vector2{(x + 12) as f32, (top + 21) as f32};
+    DrawCircleV(clock, 13, {0, 0, 0, 160});
+    DrawCircleLinesV(clock, 12, face);
+    turn := fill * 2 * Pi;
+    DrawLineEx(clock, clock + Vector2{math.sinf(turn), -math.cosf(turn)} *9, 2, face);
+    DrawLineEx(clock, clock + Vector2{5, 0}, 2, face);
+    DrawCircleV(clock, 2, face);
+
+    textX := x + 36;
+    titleColor := UiGold;
+    if traffic.rush != .calm { titleColor = MinimapRush; }
+    drawTitle(title, textX, top - 1, 18, titleColor);
+    drawText(line, textX, top + 20, 15, lineColor);
+
+    // The bar: the part where it can come is marked, and it fills as the calm goes on
+    bar := Rectangle{textX as f32, (top + 40) as f32, panel.x + panel.width - 16 - textX as f32, 6};
+    DrawRectangleRec(bar, {0, 0, 0, 170});
+    DrawRectangleRec({bar.x + bar.width * windowFrom, bar.y, bar.width * (windowTo - windowFrom), bar.height}, ColorAlpha(MinimapRush, 0.28));
+    fillColor := UiGoldDim;
+    if traffic.rush != .calm { fillColor = MinimapRush; }
+    DrawRectangleRec({bar.x, bar.y, bar.width * math.clamp(fill, 0, 1), bar.height}, fillColor);
+}
+
+// The traffic, faint and all in one gray: it shows where the gaps are without drawing the eye from the heroes
 @private
 drawMinimapCars :: (game: *Game, field: Rectangle) {
     scaleX := field.width / (MapHalfWidth * 2);
     scaleZ := field.height / (MapHalfLength * 2);
     for car in game.traffic.cars {
-        if !car.isActive { continue; }
+        if !car.isActive || car.kind == .ambulance { continue; }
         center := toMinimap(field, {laneCenter(car.lane) + car.shift, car.z});
         width  := math.max(CarWidth * scaleX * 0.8, 2);
         length := math.max(car.length() * scaleZ, 2);
@@ -100,27 +259,7 @@ drawMinimapCars :: (game: *Game, field: Rectangle) {
         if bottom <= top { continue; }
         rect.y = top;
         rect.height = bottom - top;
-        DrawRectangleRec(rect, ColorAlpha(ColorBrightness(car.color, -0.2), 0.55));
-    }
-}
-
-// The part of the ground the camera shows: the corners of the window on the ground
-@private
-drawMinimapView :: (game: *Game, field: Rectangle) {
-    width  := GetScreenWidth() as f32;
-    height := GetScreenHeight() as f32;
-    corners := [Vector2{0, 0}, Vector2{width, 0}, Vector2{width, height}, Vector2{0, height}];
-    points: [4]Vector2;
-    for corner, i in corners {
-        ground := game.camera.groundPoint(corner);
-        if !ground.hasValue() { return; }
-        g := ground.value();
-        point := toMinimap(field, {g.x, g.z});
-        // Kept inside the field, as the camera can see past its edges
-        points[i] = {math.clamp(point.x, field.x, field.x + field.width), math.clamp(point.y, field.y, field.y + field.height)};
-    }
-    for i in 0..4 {
-        DrawLineEx(points[i], points[(i + 1) % 4], 1.5, MinimapView);
+        DrawRectangleRec(rect, MinimapCar);
     }
 }
 
@@ -131,23 +270,20 @@ drawMinimapHero :: (game: *Game, field: Rectangle, index: int) {
     at := toMinimap(field, hero.ground());
     if at.x < field.x || at.x > field.x + field.width || at.y < field.y || at.y > field.y + field.height { return; }
 
+    scale := minimapScale(field);
+
     // Run over: a cross where it was, until the next hero comes
     if player.phase.kind == .runOver {
         color := ColorAlpha(player.color, 0.6);
-        DrawLineEx(at + Vector2{-4, -4}, at + Vector2{4, 4}, 2, color);
-        DrawLineEx(at + Vector2{-4, 4}, at + Vector2{4, -4}, 2, color);
+        arm := 4 * scale;
+        DrawLineEx(at + Vector2{-arm, -arm}, at + Vector2{arm, arm}, 2 * scale, color);
+        DrawLineEx(at + Vector2{-arm, arm}, at + Vector2{arm, -arm}, 2 * scale, color);
         return;
     }
 
-    isYou := index == game.local;
-    size: f32 = 8;
-    if isYou { size = 10; }
-
-    // Yours has a ring that breathes, so it is found at once
-    if isYou {
-        pulse := (math.sinf(GetTime() as f32 * 4) + 1) * 0.5;
-        DrawCircleV(at, size + 4 + pulse * 3, ColorAlpha(player.color, 0.18 + 0.12 * (1 - pulse)));
-    }
+    // Yours is a little bigger
+    size := 8 * scale;
+    if index == game.local { size = 10 * scale; }
 
     // An arrow that points where the hero looks. Facing 0 looks down +z, which is down on the minimap
     forward := Vector2{math.sinf(hero.facing), math.cosf(hero.facing)};
@@ -159,13 +295,13 @@ drawMinimapHero :: (game: *Game, field: Rectangle, index: int) {
 
     // A light rim and a dark one, so it stands out on the road and on the pavement, then the arrow in the player's
     // color, lit on one side
-    rim: f32 = 2.4;
+    rim := 2.4 * scale;
     drawTriangleEitherWay(tip + forward * (rim * 1.6), right - side * rim - forward * rim, left + side * rim - forward * rim, {255, 250, 235, 230});
-    rim = 1.2;
+    rim = 1.2 * scale;
     drawTriangleEitherWay(tip + forward * (rim * 1.6), right - side * rim - forward * rim, left + side * rim - forward * rim, {0, 0, 0, 220});
     drawTriangleEitherWay(tip, left, notch, player.color);
     drawTriangleEitherWay(tip, notch, right, ColorBrightness(player.color, -0.25));
-    DrawCircleV(tip - forward * (size * 0.3), 1.2, ColorBrightness(player.color, 0.6));
+    DrawCircleV(tip - forward * (size * 0.3), 1.2 * scale, ColorBrightness(player.color, 0.6));
 }
 
 // raylib draws a triangle only when its corners go counterclockwise on the screen
