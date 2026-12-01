@@ -6,9 +6,9 @@ use raylib;
 // The minimap in the bottom left corner: the field from above, as the camera sees it (x to the right, z down), with
 // every player's hero as an arrow in its color that points where it looks. It is there to see at a glance how far
 // across the others are. The lanes of ambulances flash on it from their siren on, and the road glows in a rush hour.
-// To its right, a timer says when the next rush hour can come.
+// Back to back with it, on its right, is the map indicator panel, e.g with when the next rush hour can come.
 //
-// It grows with the window: 510 by 255 pixels in a window 1080 high
+// It grows with the window: a share of its height (MinimapHeightShare), at least MinimapMinHeight
 
 MinimapHeightShare :: 0.160;    // Of the height of the window. The field is twice as wide as it is high
 MinimapMinHeight   :: 170;
@@ -102,7 +102,7 @@ drawMinimap :: (game: *Game) {
     // A thin dark line inside the frame, so the field looks set into it
     DrawRectangleLinesEx(field, 1, {0, 0, 0, 160});
 
-    drawRushTimer(game, frame);
+    drawMapIndicators(game, frame);
 }
 
 // The road glows while a rush hour is coming, and stays lit while it is on
@@ -164,82 +164,131 @@ drawMinimapAmbulances :: (game: *Game, field: Rectangle) {
     }
 }
 
-RushTimerWidth  :: 250;
-RushTimerHeight :: 60;
+// The map indicator panel: a narrow panel back to back with the minimap, on its right, with an indicator for each
+// thing that happens on the map, one under the other. For now there is the one of rush hour
+MapIndicatorWidth :: 54;
+MapIndicatorSlot  :: 58;     // The height of an indicator
 
-// To the right of the minimap, at its top: when the next rush hour can come, like the respawn of a boss in a MOBA.
-// Only what a player could know: the soonest and the latest, from how long it has been calm
-drawRushTimer :: (game: *Game, frame: Rectangle) {
+mapIndicatorPanel :: (frame: Rectangle) -> Rectangle {
+    // It overlaps the right edge of the minimap's frame, so the two frames are one
+    return {frame.x + frame.width - 4, frame.y, MapIndicatorWidth, frame.height};
+}
+
+drawMapIndicators :: (game: *Game, frame: Rectangle) {
+    panel := mapIndicatorPanel(frame);
+    uiPanel(panel, 0.6);
+    slot := Rectangle{panel.x, panel.y + 8, panel.width, MapIndicatorSlot};
+    drawRushIndicator(game, slot);
+}
+
+// Rush hour: an icon for what it is now, in a ring that runs like a cooldown, and the seconds under it. Only what a
+// player could know: while it is calm, the ring fills as the calm goes on, and its last part, where the rush hour can
+// come, is marked. The mouse on it says the soonest and the latest
+//
+//   calm     a clock, the ring filling, the seconds to the soonest it can come
+//   coming   a warning sign that pulses, the ring running out with the warning, the seconds to it
+//   rush     a car, the ring running out as it can end, the seconds to the latest it ends
+@private
+drawRushIndicator :: (game: *Game, slot: Rectangle) {
     traffic := &game.traffic;
     if !traffic.hasEvents { return; }
-    // At the top of the minimap, but kept above the card of the hero in the middle
-    y := math.min(frame.y, (GetScreenHeight() - HeroCardHeight - 10 - 6 - RushTimerHeight) as f32);
-    panel := Rectangle{frame.x + frame.width + 10, y, RushTimerWidth, RushTimerHeight};
-    uiPanel(panel, 0.6);
-    x := panel.x as int + 16;
-    top := panel.y as int + 10;
-
+    center := Vector2{slot.x + slot.width / 2, slot.y + 20};
+    inner: f32 = 15;
+    outer: f32 = 19;
     soonest, latest := traffic.rushWindow();
-    title := "Rush hour";
-    line := "";
-    lineColor := Parchment;
-    fill: f32 = 0;          // Of the bar: how far the calm is, or how much of the rush hour is left
-    windowFrom: f32 = 0;    // The part of the bar where it can come, from 0 to 1
-    windowTo: f32 = 1;
+
+    // How full the ring is, from 0 to 1, and its color
+    fill: f32 = 0;
+    ring := UiGoldDim;
+    seconds := 0;
     switch traffic.rush {
         case .calm {
-            if soonest > RushWarning + 0.5 {
-                line = tprint("in % to % s", math.ceilf(soonest) as int, math.ceilf(latest) as int);
-            } else {
-                line = tprint("any moment, at the latest in % s", math.ceilf(latest) as int);
-                lineColor = UiGold;
-            }
-            total := RushCalmHigh + RushWarning;
-            fill = (traffic.rushFor) / total;
-            windowFrom = RushCalmLow / total;
-            windowTo = 1;
+            fill = traffic.rushFor / RushCalmHigh;
+            seconds = math.ceilf(soonest) as int;
         }
         case .coming {
-            line = tprint("in % s!", math.ceilf(soonest) as int);
-            lineColor = MinimapRush;
-            fill = 1;
-            windowFrom = 0;
-            windowTo = 1;
+            fill = traffic.rushLeft / RushWarning;
+            ring = MinimapRush;
+            seconds = math.ceilf(soonest) as int;
         }
         case .rush {
-            title = "Rush hour now!";
-            line = tprint("over in % to % s", math.ceilf(soonest) as int, math.ceilf(latest) as int);
-            lineColor = MinimapRush;
-            fill = math.clamp(latest / RushLengthHigh, 0, 1);
-            windowFrom = 0;
-            windowTo = RushLengthLow / RushLengthHigh;
+            fill = latest / RushLengthHigh;
+            ring = MinimapRush;
+            seconds = math.ceilf(latest) as int;
         }
     }
+    fill = math.clamp(fill, 0, 1);
 
-    // A clock face, in the rush hour color when it is on or coming
-    face := MinimapRush;
-    if traffic.rush == .calm { face = UiGoldDim; }
-    clock := Vector2{(x + 12) as f32, (top + 21) as f32};
-    DrawCircleV(clock, 13, {0, 0, 0, 160});
-    DrawCircleLinesV(clock, 12, face);
-    turn := fill * 2 * Pi;
-    DrawLineEx(clock, clock + Vector2{math.sinf(turn), -math.cosf(turn)} *9, 2, face);
-    DrawLineEx(clock, clock + Vector2{5, 0}, 2, face);
-    DrawCircleV(clock, 2, face);
+    // The ring: a dark track, the part where a rush hour can come while it is calm, and the fill from the top, clockwise
+    DrawRing(center, inner, outer, 0, 360, 48, {0, 0, 0, 190});
+    if traffic.rush == .calm {
+        DrawRing(center, inner, outer, -90 + 360 * RushCalmLow / RushCalmHigh, 270, 32, ColorAlpha(MinimapRush, 0.35));
+    }
+    if fill > 0 { DrawRing(center, inner + 0.5, outer - 0.5, -90, -90 + 360 * fill, 48, ring); }
+    DrawCircleV(center, inner - 1, {14, 16, 20, 235});
 
-    textX := x + 36;
-    titleColor := UiGold;
-    if traffic.rush != .calm { titleColor = MinimapRush; }
-    drawTitle(title, textX, top - 1, 18, titleColor);
-    drawText(line, textX, top + 20, 15, lineColor);
+    // The icon
+    switch traffic.rush {
+        case .calm   { drawClockIcon(center, UiGoldDim); }
+        case .coming {
+            pulse := 0.6 + 0.4 * (math.sinf(game.time * 8) + 1) * 0.5;
+            drawWarningIcon(center, ColorAlpha(MinimapRush, pulse));
+        }
+        case .rush { drawCarIcon(center, MinimapRush); }
+    }
 
-    // The bar: the part where it can come is marked, and it fills as the calm goes on
-    bar := Rectangle{textX as f32, (top + 40) as f32, panel.x + panel.width - 16 - textX as f32, 6};
-    DrawRectangleRec(bar, {0, 0, 0, 170});
-    DrawRectangleRec({bar.x + bar.width * windowFrom, bar.y, bar.width * (windowTo - windowFrom), bar.height}, ColorAlpha(MinimapRush, 0.28));
-    fillColor := UiGoldDim;
-    if traffic.rush != .calm { fillColor = MinimapRush; }
-    DrawRectangleRec({bar.x, bar.y, bar.width * math.clamp(fill, 0, 1), bar.height}, fillColor);
+    // The seconds under it
+    text := tprint("%", seconds);
+    color := Parchment;
+    if traffic.rush != .calm { color = MinimapRush; }
+    drawText(text, center.x as int - textWidth(text, 15) / 2, (center.y + outer + 3) as int, 15, color);
+
+    // The mouse on it: in words
+    if CheckCollisionPointRec(GetMousePosition(), slot) {
+        lines: [..]string;
+        title := "Rush hour";
+        switch traffic.rush {
+            case .calm {
+                if soonest > RushWarning + 0.5 { lines.add(tprint("Can come in % to % s", math.ceilf(soonest) as int, math.ceilf(latest) as int)); }
+                else { lines.add(tprint("Can come any moment, at the latest in % s", math.ceilf(latest) as int)); }
+            }
+            case .coming { lines.add(tprint("Comes in % s", math.ceilf(soonest) as int)); }
+            case .rush {
+                title = "Rush hour now";
+                lines.add(tprint("Over in % to % s", math.ceilf(soonest) as int, math.ceilf(latest) as int));
+            }
+        }
+        uiTooltip(slot, title, UiGold, lines);
+        lines.free();
+    }
+}
+
+@private
+drawClockIcon :: (center: Vector2, color: Color) {
+    DrawCircleLinesV(center, 8, color);
+    DrawLineEx(center, center + Vector2{0, -6}, 2, color);
+    DrawLineEx(center, center + Vector2{4, 1}, 2, color);
+}
+
+@private
+drawWarningIcon :: (center: Vector2, color: Color) {
+    top := center + Vector2{0, -9};
+    left := center + Vector2{-9, 7};
+    right := center + Vector2{9, 7};
+    drawTriangleEitherWay(top, left, right, color);
+    DrawRectangleRec({center.x - 1, center.y - 4, 2, 6}, {14, 16, 20, 255});
+    DrawRectangleRec({center.x - 1, center.y + 3, 2, 2}, {14, 16, 20, 255});
+}
+
+// A car from the side
+@private
+drawCarIcon :: (center: Vector2, color: Color) {
+    DrawRectangleRounded({center.x - 9, center.y - 1, 18, 6}, 0.4, 4, color);
+    DrawRectangleRounded({center.x - 5, center.y - 6, 10, 6}, 0.4, 4, color);
+    DrawCircleV(center + Vector2{-5, 6}, 2.4, color);
+    DrawCircleV(center + Vector2{5, 6}, 2.4, color);
+    DrawCircleV(center + Vector2{-5, 6}, 1, {14, 16, 20, 255});
+    DrawCircleV(center + Vector2{5, 6}, 1, {14, 16, 20, 255});
 }
 
 // The traffic, faint and all in one gray: it shows where the gaps are without drawing the eye from the heroes

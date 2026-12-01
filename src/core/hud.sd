@@ -342,7 +342,6 @@ drawWatching :: (game: *Game) {
     width := textWidth(text, 17) + 70;
     x := (GetScreenWidth() - width) / 2;
     y := GetScreenHeight() - HeroCardHeight - 10 - 80;
-    y = math.min(y, minimapFrame().y as int - 50);      // Above the rush hour timer next to the minimap
     drawPanel({x as f32, y as f32, width as f32, 40});
     DrawRectangle(x + 22, y + 15, 10, 10, player.color);
     drawText(text, x + 40, y + 10, 17, Parchment);
