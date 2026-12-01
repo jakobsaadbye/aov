@@ -1,0 +1,176 @@
+namespace core;
+
+import math;
+use raylib;
+
+// The minimap in the bottom left corner: the field from above, as the camera sees it (x to the right, z down), with
+// every player's hero as an arrow in its color that points where it looks. It is there to see at a glance how far
+// across the others are. The part of the field the camera shows is outlined
+
+MinimapWidth  :: 340;       // The field, in pixels: as long as it is wide, twice
+MinimapHeight :: 170;
+MinimapMargin :: 16;        // From the corner of the window
+MinimapFrame  :: 12;        // The frame of the panel around the field
+
+@private MinimapPavement :: Color{92, 96, 98, 255};
+@private MinimapRoad     :: Color{48, 52, 58, 255};
+@private MinimapLane     :: Color{255, 255, 255, 46};
+@private MinimapCurb     :: Color{200, 196, 180, 255};
+@private MinimapWall     :: Color{196, 168, 124, 255};
+@private MinimapView     :: Color{255, 240, 210, 110};
+
+// Where the field is drawn
+minimapField :: () -> Rectangle {
+    return {
+        (MinimapMargin + MinimapFrame) as f32,
+        (GetScreenHeight() - MinimapMargin - MinimapFrame - MinimapHeight) as f32,
+        MinimapWidth as f32,
+        MinimapHeight as f32,
+    };
+}
+
+// A point of the ground (x, z) on the minimap
+@private
+toMinimap :: (field: Rectangle, ground: Vector2) -> Vector2 {
+    return {
+        field.x + (ground.x + MapHalfWidth) / (MapHalfWidth * 2) * field.width,
+        field.y + (ground.y + MapHalfLength) / (MapHalfLength * 2) * field.height,
+    };
+}
+
+drawMinimap :: (game: *Game) {
+    field := minimapField();
+    frame := Rectangle{field.x - MinimapFrame, field.y - MinimapFrame, field.width + MinimapFrame * 2, field.height + MinimapFrame * 2};
+    uiPanel(frame, 0.6);
+
+    // The ground: the pavement on both sides, and the road between them with its lanes
+    DrawRectangleGradientH(field.x as int, field.y as int, field.width as int, field.height as int, MinimapPavement, ColorBrightness(MinimapPavement, -0.15));
+    roadLeft  := toMinimap(field, {-RoadHalfWidth, -MapHalfLength});
+    roadRight := toMinimap(field, {RoadHalfWidth, MapHalfLength});
+    road := Rectangle{roadLeft.x, field.y, roadRight.x - roadLeft.x, field.height};
+    DrawRectangleGradientV(road.x as int, road.y as int, road.width as int, road.height as int, MinimapRoad, ColorBrightness(MinimapRoad, -0.25));
+    for lane in 1..LaneCount {
+        x := toMinimap(field, {-RoadHalfWidth + lane as f32 * LaneWidth, 0}).x;
+        // Dashed, as on the road
+        y := field.y + 2;
+        while y < field.y + field.height {
+            DrawRectangleRec({x, y, 1, 4}, MinimapLane);
+            y += 8;
+        }
+    }
+    DrawRectangleRec({road.x - 1, road.y, 1, road.height}, MinimapCurb);
+    DrawRectangleRec({road.x + road.width, road.y, 1, road.height}, MinimapCurb);
+
+    // The walls, with their openings
+    for wall in game.world.walls {
+        a := toMinimap(field, {wall.x, wall.y});
+        b := toMinimap(field, {wall.x + wall.width, wall.y + wall.height});
+        rect := Rectangle{a.x, a.y, math.max(b.x - a.x, 2), b.y - a.y};
+        DrawRectangleRec(rect, MinimapWall);
+        DrawRectangleRec({rect.x, rect.y, 1, rect.height}, ColorBrightness(MinimapWall, 0.3));
+    }
+
+    drawMinimapCars(game, field);
+    drawMinimapView(game, field);
+
+    // The heroes: yours last, so it is on top
+    for _, i in game.players {
+        if i != game.local { drawMinimapHero(game, field, i as int); }
+    }
+    if game.local >= 0 { drawMinimapHero(game, field, game.local); }
+
+    // A thin dark line inside the frame, so the field looks set into it
+    DrawRectangleLinesEx(field, 1, {0, 0, 0, 160});
+}
+
+// The traffic, faint, in the colors of the cars: it shows where the gaps are without drawing the eye from the heroes
+@private
+drawMinimapCars :: (game: *Game, field: Rectangle) {
+    scaleX := field.width / (MapHalfWidth * 2);
+    scaleZ := field.height / (MapHalfLength * 2);
+    for car in game.traffic.cars {
+        if !car.isActive { continue; }
+        center := toMinimap(field, {laneCenter(car.lane) + car.shift, car.z});
+        width  := math.max(CarWidth * scaleX * 0.8, 2);
+        length := math.max(car.length() * scaleZ, 2);
+        rect := Rectangle{center.x - width / 2, center.y - length / 2, width, length};
+        // Only the part on the field
+        top := math.max(rect.y, field.y);
+        bottom := math.min(rect.y + rect.height, field.y + field.height);
+        if bottom <= top { continue; }
+        rect.y = top;
+        rect.height = bottom - top;
+        DrawRectangleRec(rect, ColorAlpha(ColorBrightness(car.color, -0.2), 0.55));
+    }
+}
+
+// The part of the ground the camera shows: the corners of the window on the ground
+@private
+drawMinimapView :: (game: *Game, field: Rectangle) {
+    width  := GetScreenWidth() as f32;
+    height := GetScreenHeight() as f32;
+    corners := [Vector2{0, 0}, Vector2{width, 0}, Vector2{width, height}, Vector2{0, height}];
+    points: [4]Vector2;
+    for corner, i in corners {
+        ground := game.camera.groundPoint(corner);
+        if !ground.hasValue() { return; }
+        g := ground.value();
+        point := toMinimap(field, {g.x, g.z});
+        // Kept inside the field, as the camera can see past its edges
+        points[i] = {math.clamp(point.x, field.x, field.x + field.width), math.clamp(point.y, field.y, field.y + field.height)};
+    }
+    for i in 0..4 {
+        DrawLineEx(points[i], points[(i + 1) % 4], 1.5, MinimapView);
+    }
+}
+
+@private
+drawMinimapHero :: (game: *Game, field: Rectangle, index: int) {
+    player := &game.players[index];
+    hero := &player.hero;
+    at := toMinimap(field, hero.ground());
+    if at.x < field.x || at.x > field.x + field.width || at.y < field.y || at.y > field.y + field.height { return; }
+
+    // Run over: a cross where it was, until the next hero comes
+    if player.phase.kind == .runOver {
+        color := ColorAlpha(player.color, 0.6);
+        DrawLineEx(at + Vector2{-4, -4}, at + Vector2{4, 4}, 2, color);
+        DrawLineEx(at + Vector2{-4, 4}, at + Vector2{4, -4}, 2, color);
+        return;
+    }
+
+    isYou := index == game.local;
+    size: f32 = 8;
+    if isYou { size = 10; }
+
+    // Yours has a ring that breathes, so it is found at once
+    if isYou {
+        pulse := (math.sinf(GetTime() as f32 * 4) + 1) * 0.5;
+        DrawCircleV(at, size + 4 + pulse * 3, ColorAlpha(player.color, 0.18 + 0.12 * (1 - pulse)));
+    }
+
+    // An arrow that points where the hero looks. Facing 0 looks down +z, which is down on the minimap
+    forward := Vector2{math.sinf(hero.facing), math.cosf(hero.facing)};
+    side := Vector2{-forward.y, forward.x};
+    tip   := at + forward * size;
+    left  := at - forward * (size * 0.6) + side * (size * 0.75);
+    right := at - forward * (size * 0.6) - side * (size * 0.75);
+    notch := at - forward * (size * 0.25);
+
+    // A light rim and a dark one, so it stands out on the road and on the pavement, then the arrow in the player's
+    // color, lit on one side
+    rim: f32 = 2.4;
+    drawTriangleEitherWay(tip + forward * (rim * 1.6), right - side * rim - forward * rim, left + side * rim - forward * rim, {255, 250, 235, 230});
+    rim = 1.2;
+    drawTriangleEitherWay(tip + forward * (rim * 1.6), right - side * rim - forward * rim, left + side * rim - forward * rim, {0, 0, 0, 220});
+    drawTriangleEitherWay(tip, left, notch, player.color);
+    drawTriangleEitherWay(tip, notch, right, ColorBrightness(player.color, -0.25));
+    DrawCircleV(tip - forward * (size * 0.3), 1.2, ColorBrightness(player.color, 0.6));
+}
+
+// raylib draws a triangle only when its corners go counterclockwise on the screen
+@private
+drawTriangleEitherWay :: (a: Vector2, b: Vector2, c: Vector2, color: Color) {
+    cross := (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if cross < 0 { DrawTriangle(a, b, c, color); } else { DrawTriangle(a, c, b, color); }
+}
