@@ -1,0 +1,132 @@
+namespace core;
+
+import math;
+use raylib;
+
+// Shadows from the sun (or at night, the moon): a shadow map. Before the scene is drawn, what casts a shadow (the
+// buildings, the trees, the lamps and the rest of the street, the walls, the cars and the heroes) is drawn from the sun's
+// side, square on, into a texture that keeps how far from the sun each point of it is. The lit shader then looks a point
+// up in it: when something is nearer the sun there, the point is in its shade. The trees sway in their shadows too.
+//
+// The texture keeps the depth packed into its red, green and blue, as raylib only makes render textures with a color.
+// It covers the ground round the middle of the view, and moves with the camera in steps of a texel, so the edges of the
+// shadows don't crawl as it pans.
+
+ShadowMapSize  :: 2048;
+ShadowDistance :: 300.0;    // How far back towards the sun the light's camera is from the middle of the view
+ShadowNear     :: 1.0;
+ShadowFar      :: 700.0;
+ShadowSlot     :: 10;       // The texture unit the lit shader reads the shadow map from
+ShadowBias     :: 0.12;     // Meters a point may be behind what the map has, and still be lit: no shadow acne
+
+ShadowMap :: struct {
+    target:         RenderTexture;
+    viewProj:       Matrix;         // From the world to the shadow map, of the last time it was drawn
+    passLocation:   int;
+    matrixLocation: int;
+}
+
+newShadowMap :: (lighting: *Lighting) -> ShadowMap {
+    map: ShadowMap;
+    map.target = LoadRenderTexture(ShadowMapSize, ShadowMapSize);
+    SetTextureFilter(map.target.texture, .point);     // The depth is packed: it can't be blended between texels
+    shader := lighting.shader;
+    map.passLocation = GetShaderLocation(shader, "shadowPass");
+    map.matrixLocation = GetShaderLocation(shader, "lightViewProj");
+    slot := ShadowSlot;
+    SetShaderValue(shader, GetShaderLocation(shader, "shadowMap"), &slot, .int);
+    texel: f32 = 1.0 / ShadowMapSize;
+    SetShaderValue(shader, GetShaderLocation(shader, "shadowTexel"), &texel, .float);
+    bias := ShadowBias / (ShadowFar - ShadowNear);
+    SetShaderValue(shader, GetShaderLocation(shader, "shadowBias"), &bias, .float);
+    return map;
+}
+
+unloadShadowMap :: (map: *ShadowMap) {
+    UnloadRenderTexture(map.target);
+}
+
+// The camera of the sun, square on, over the ground round a point: half as wide as the ground it sees
+@private
+shadowCamera :: (direction: Vector3, focus: Vector3, half: f32) -> Camera3D {
+    up := Vector3{0, 0, -1};
+    // Moved only in whole texels across the sun's view, so the shadows stay put on the ground as the camera pans
+    still := MatrixLookAt(direction * -ShadowDistance, {0, 0, 0}, up);
+    local := Vector3Transform(focus, still);
+    texel := half * 2 / ShadowMapSize;
+    local.x = math.roundf(local.x / texel) * texel;
+    local.y = math.roundf(local.y / texel) * texel;
+    center := Vector3Transform(local, MatrixInvert(still));
+    return Camera3D{position: center - direction * ShadowDistance, target: center, up: up, fovy: half * 2, projection: .orthographic};
+}
+
+// Draws what casts a shadow into the shadow map, from the sun's side, before the scene. The lit shader writes depths
+// while shadowPass is 1
+drawShadowMap :: method (game: *Game, assets: *Assets, day: Daytime) {
+    map := &assets.shadows;
+    lighting := &assets.lighting;
+
+    // Round the middle of the view, as far as the camera sees, in steps so zooming doesn't make the shadows crawl
+    half := math.ceilf((game.camera.distance * 1.15 + 25) / 10) * 10;
+    focus := game.camera.focus;
+    camera := shadowCamera(day.sunDirection, focus, half);
+    view := MatrixLookAt(camera.position, camera.target, camera.up);
+    map.viewProj = view * MatrixOrtho(-half, half, -half, half, ShadowNear, ShadowFar);
+
+    // The map isn't read while it is drawn into
+    rlActiveTextureSlot(ShadowSlot);
+    rlDisableTexture();
+    rlActiveTextureSlot(0);
+
+    BeginTextureMode(map.target);
+    ClearBackground(White);         // As far as can be: lit
+    rlSetClipPlanes(ShadowNear, ShadowFar);
+    BeginMode3D(camera);
+    pass := 1;
+    SetShaderValue(lighting.shader, map.passLocation, &pass, .int);
+
+    reach := half * 1.5;
+    near :: (point: Vector3, focus: Vector3, reach: f32) -> bool {
+        return math.fabsf(point.x - focus.x) < reach && math.fabsf(point.z - focus.z) < reach;
+    };
+    for wall in game.world.walls { assets.drawWall(wall); }
+    for decoration in assets.scenery {
+        if !near(decoration.position, focus, reach + 30) { continue; }
+        if decoration.kind == .tree { lighting.setWind(1); }
+        DrawModelEx(assets.sceneryModels[decoration.kind], decoration.position, {0, 1, 0}, decoration.angle, decoration.size, White);
+        if decoration.kind == .tree { lighting.setWind(0); }
+    }
+    assets.drawStreetLife(null, game.time, focus, reach);
+    for *car in game.traffic.cars {
+        if !car.isActive || !near(car.position(), focus, reach) { continue; }
+        position := car.position();
+        if car.liftedLeft > 0 { position.y += LiftHeight; }
+        assets.drawVehicle(car.kind, position, car.color, 1);
+    }
+    for player in game.players {
+        if player.phase.kind == .runOver || player.hero.isFaded() { continue; }
+        hero := &player.hero;
+        assets.drawHero(hero.kind, hero.position, hero.facing, White);
+    }
+
+    EndMode3D();
+    pass = 0;
+    SetShaderValue(lighting.shader, map.passLocation, &pass, .int);
+    EndTextureMode();
+}
+
+// The shadow map, for the lit shader to read while the scene is drawn
+useShadowMap :: method (assets: *Assets) {
+    map := &assets.shadows;
+    SetShaderValueMatrix(assets.lighting.shader, map.matrixLocation, map.viewProj);
+    rlActiveTextureSlot(ShadowSlot);
+    rlEnableTexture(map.target.texture.id);
+    rlActiveTextureSlot(0);
+}
+
+// The rlgl functions of the shadow map. raylib.dll has them
+extern "raylib.dll" {
+    rlActiveTextureSlot :: (slot: int) -> void;
+    rlEnableTexture     :: (id: u32) -> void;
+    rlDisableTexture    :: () -> void;
+}

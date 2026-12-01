@@ -641,6 +641,7 @@ window and runs the loop.
 | `items.sd` | The items on the road and in the backpacks, and what they boost |
 | `traffic_events.sd`, `slicks.sd` | Rush hour and the ambulances, and the oil slicks |
 | `daytime.sd` | The time of day: the clock, and the light of each hour |
+| `shadows.sd` | The shadows of the sun: a shadow map, drawn from the sun's side before the scene |
 | `ui.sd` | The pieces every part of the UI is drawn with, in the style of Warcraft 3 |
 | `temp.sd` | The temporary allocator: memory for one frame, e.g of a text that is drawn, all freed at once |
 
