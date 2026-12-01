@@ -2,7 +2,8 @@
 // The lit shader of the game, see lighting.sd: a warm sun with a soft edge to its shade, light from the sky above and
 // warmer light bounced off the ground below, a rim of light round the edges of heroes and cars, a little shine, and a
 // haze in the distance. The colors come out a bit richer than they are, like paint. At night the street lamps light the
-// ground under them, and what is near it, from above
+// ground under them, and what is near it, from above. Where something stands between a point and the sun, the point is
+// in its shadow (the shadow map of shadows.sd). In the shadow pass it writes how far from the sun it is instead
 in vec3 fragPosition;
 in vec2 fragTexCoord;
 in vec3 fragNormal;
@@ -24,9 +25,48 @@ uniform int lampCount;
 uniform float lampStrength;
 uniform vec3 lampColor;
 
+// The shadow map: depths from the sun, encoded into red, green and blue
+uniform int shadowPass;         // 1 while the shadow map is drawn
+uniform sampler2D shadowMap;
+uniform mat4 lightViewProj;
+uniform float shadowTexel;      // One texel of the map
+uniform float shadowBias;
+
+vec3 packDepth(float depth) {
+    vec3 encoded = fract(depth * vec3(1.0, 255.0, 65025.0));
+    encoded -= encoded.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
+    return encoded;
+}
+
+float unpackDepth(vec3 encoded) {
+    return dot(encoded, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+}
+
+// How much of the sun reaches a point: 1 in the open, 0 in shadow, and between at the edges, which are softened by
+// looking round the point
+float sunlight(vec3 position, vec3 normal, vec3 toLight) {
+    vec4 light = lightViewProj * vec4(position, 1.0);
+    vec3 p = light.xyz / light.w * 0.5 + 0.5;
+    if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
+    // A surface the sun grazes needs more room, as its depth changes fast across a texel
+    float bias = shadowBias * (1.0 + 3.0 * (1.0 - clamp(dot(normal, toLight), 0.0, 1.0)));
+    float lit = 0.0;
+    for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+            float nearest = unpackDepth(texture(shadowMap, p.xy + vec2(x, y) * shadowTexel * 1.5).rgb);
+            lit += (p.z - bias <= nearest) ? 1.0 : 0.0;
+        }
+    }
+    return lit / 9.0;
+}
+
 out vec4 finalColor;
 
 void main() {
+    if (shadowPass == 1) {
+        finalColor = vec4(packDepth(gl_FragCoord.z), 1.0);
+        return;
+    }
     vec4 base = texture(texture0, fragTexCoord) * colDiffuse;
 
     vec3 normal  = normalize(fragNormal);
@@ -35,6 +75,7 @@ void main() {
 
     // The sun wraps a little round to the dark side, so shade is soft and never flat
     float diffuse = smoothstep(0.0, 1.0, clamp((dot(normal, toLight) + 0.3) / 1.3, 0.0, 1.0));
+    diffuse *= mix(0.12, 1.0, sunlight(fragPosition, normal, toLight));     // A little of the sun still in the shade
     vec3 ambient  = mix(groundColor, skyColor, normal.y * 0.5 + 0.5);
     float specular = pow(max(dot(normal, normalize(toLight + toEye)), 0.0), 28.0) * 0.16;
 

@@ -23,9 +23,9 @@ import sys
 
 import numpy as np
 
-from sculpt import (Model, Paint, blob, bands, box, color, cylinder, edges, ellipsoid, extrude, fbm, glass, grime,
-                    lathe, leather, metal, painted, plane, rect, rgb, smoothstep, sphere, stains, stone, stripes,
-                    tinted, tube, wood, _hash3, _varied)
+from sculpt import (Model, Paint, blob, bands, box, cloth, color, cylinder, edges, ellipsoid, extrude, fbm, glass,
+                    grime, lathe, leather, metal, painted, plane, rect, rgb, skin, smoothstep, sphere, stains, stone,
+                    stripes, tinted, tube, wood, _hash3, _varied)
 
 # Keep these in step with src/core/config.sd (WALL_SEGMENT is WallSegmentLength)
 CAR_WIDTH = 5.2
@@ -444,6 +444,118 @@ def make_bin():
     green = color((0.22, 0.45, 0.32)) + stripes((0.18, 0.36, 0.26), 12, 0.3, axis="u") + grime(0.2, 0.4)
     m.add(lathe([(0, 0.0), (0, 0.3), (0.05, 0.33), (0.95, 0.38), (1.0, 0.0)], nu=16), green)
     m.add(lathe([(0.95, 0.0), (0.95, 0.42), (1.05, 0.42), (1.12, 0.3), (1.15, 0.0)], nu=16), color((0.15, 0.3, 0.22)))
+    m.write()
+
+
+#
+# The start zone and the street: a bus stop, barriers, bollards, manholes, planters, bike racks, and the people who walk
+# in the streets of the city
+#
+
+
+def make_bus_stop():
+    """A shelter 6 long along z, open towards +x (the road, when the game turns it), with a glass back and sides, a roof,
+    a bench inside and the sign of the stop on a pole"""
+    m = Model("bus_stop", light=0.3)
+    steel = metal((0.25, 0.3, 0.34), 0.35)
+    for z in (-2.9, 2.9):
+        for x in (-0.8, 0.8):
+            m.add(cylinder((x, 0, z), 0.07, 2.6, caps=False), steel)
+    for f in box((0, 2.68, 0), (2.0, 0.16, 6.2)):
+        m.add(f, color((0.2, 0.42, 0.62)) + edges(0.2, 0.06))
+    pane = glass((0.32, 0.45, 0.5)) + stripes((0.85, 0.88, 0.9), 2, 0.04, axis="v")
+    m.add(plane((-0.78, 0.25, -2.85), (0, 0, 5.7), (0, 2.25, 0)), pane)
+    for z in (-2.85, 2.85):
+        m.add(plane((-0.78, 0.25, z), (1.4, 0, 0), (0, 2.25, 0)), pane)
+    # An advert on the back pane
+    m.add(plane((-0.74, 0.7, -1.2), (0, 0, 2.4), (0, 1.5, 0)), color((0.95, 0.75, 0.25)) + bands((0.85, 0.25, 0.2), [(0.62, 0.8)]))
+    seat = wood((0.6, 0.4, 0.22), 12) + edges(0.18, 0.04)
+    m.add(blob((-0.45, 0.62, 0.6), (0.3, 0.05, 1.6), (0.2, 0.2)), seat)
+    for z in (-0.8, 2.0):
+        m.add(cylinder((-0.45, 0, z), 0.05, 0.6, caps=False), steel)
+    # The sign of the stop: a pole with a round plate
+    m.add(cylinder((1.1, 0, 3.4), 0.06, 3.2, caps=False), steel)
+    m.add(cylinder((1.1, 3.2, 3.4), 0.42, 0.08, rot=(0, 0, 90)), color((0.95, 0.85, 0.15)) + bands((0.15, 0.3, 0.6), [(0.35, 0.65)]))
+    m.write()
+
+
+def make_barrier():
+    """A striped barrier on two legs, 2.4 wide along x"""
+    m = Model("barrier", light=0.3)
+    stripe = color((0.92, 0.92, 0.88)) + stripes((0.85, 0.15, 0.12), 6, 0.5, axis="u", angle=45.0)
+    m.add(blob((0, 0.95, 0), (1.2, 0.14, 0.05), (0.15, 0.15)), stripe)
+    m.add(blob((0, 0.5, 0), (1.1, 0.1, 0.04), (0.15, 0.15)), stripe)
+    legs = metal((0.2, 0.2, 0.22), 0.2)
+    for x in (-1.0, 1.0):
+        m.add(tube([(x, 0.0, 0.35), (x, 1.05, 0.0), (x, 0.0, -0.35)], 0.04, smooth=False), legs)
+    # A flashing lamp on top
+    m.add(sphere((0.9, 1.15, 0), 0.1), color((1.0, 0.65, 0.1)))
+    m.write()
+
+
+def make_bollard():
+    m = Model("bollard", size=128, light=0.3, detail=0.05)
+    m.add(lathe([(0, 0.0), (0, 0.12), (0.85, 0.11), (0.95, 0.07), (1.0, 0.0)], nu=12),
+          metal((0.2, 0.22, 0.24), 0.3) + bands((0.95, 0.85, 0.2), [(0.72, 0.8)]))
+    m.write()
+
+
+def make_manhole():
+    """A cast iron lid, flush with the pavement: a pattern of ribs and a ring round it"""
+    m = Model("manhole", size=256, ground_ao=False, light=0.15, detail=0.05)
+    def iron(ctx):
+        x, z = ctx.p[..., 0], ctx.p[..., 2]
+        r = np.sqrt(x * x + z * z)
+        base = _varied(ctx, (0.24, 0.23, 0.22), 0.06, 6, warm=0)
+        ribs = ((np.abs(np.sin(x * 9)) < 0.3) | (np.abs(np.sin(z * 9)) < 0.3)) & (r < 0.5)
+        ring = np.abs(r - 0.56) < 0.035
+        k = 1 - 0.25 * ribs - 0.35 * ring
+        return base * k[..., None]
+    m.add(cylinder((0, 0, 0), 0.62, 0.03), painted(iron) + grime(0.3, 0.5))
+    m.write()
+
+
+def make_planter():
+    """A concrete box with a bush and flowers in it"""
+    m = Model("planter", light=0.35)
+    for f in box((0, 0.35, 0), (2.6, 0.7, 1.2)):
+        m.add(f, stone((0.66, 0.64, 0.6), 2) + edges(0.2, 0.08))
+    m.add(plane((-1.2, 0.71, 0.5), (2.4, 0, 0), (0, 0, -1.0)), stone((0.32, 0.24, 0.16), 3))
+    for (x, z, r) in ((-0.7, 0.0, 0.5), (0.1, 0.1, 0.6), (0.85, -0.1, 0.45)):
+        m.add(ellipsoid((x, 0.95, z), (r, r * 0.7, r * 0.8), nu=12, nv=8), leaves((0.32, 0.55, 0.24)))
+    for k, c in enumerate(((0.95, 0.4, 0.5), (0.98, 0.85, 0.25), (0.95, 0.95, 0.92), (0.62, 0.4, 0.85))):
+        for j in range(3):
+            x = -1.05 + (k * 3 + j) * 0.19
+            m.add(sphere((x, 1.05 + 0.1 * ((k + j) % 2), 0.38 * (-1) ** j), 0.09), color(c))
+    m.write()
+
+
+def make_bike_rack():
+    m = Model("bike_rack", light=0.3)
+    steel = metal((0.6, 0.62, 0.64), 0.4)
+    for k in range(4):
+        z = -1.2 + k * 0.8
+        m.add(tube([(-0.4, 0, z), (-0.4, 0.75, z), (-0.2, 0.9, z), (0.2, 0.9, z), (0.4, 0.75, z), (0.4, 0, z)], 0.04), steel)
+    m.write()
+
+
+def make_pedestrian():
+    """A person who walks in the streets, about 1.75 tall, looking towards +z. The clothes are tinted, so each one the
+    game draws can wear another color"""
+    m = Model("pedestrian", light=0.3, detail=0.04)
+    shirt = cloth((0.9, 0.9, 0.9), folds=4, depth=0.08)
+    trousers = cloth((0.22, 0.24, 0.3), folds=3, depth=0.06)
+    face = skin((0.86, 0.68, 0.55))
+    for x in (-0.12, 0.12):
+        m.add(tube([(x, 0.05, 0), (x, 0.5, 0.02), (x * 0.9, 0.95, 0)], [0.08, 0.075, 0.09], nu=8), trousers)
+        m.add(blob((x, 0.05, 0.06), (0.07, 0.05, 0.13), (0.4, 0.4)), color((0.15, 0.12, 0.1)))
+    m.add(blob((0, 1.22, 0), (0.22, 0.32, 0.14), (0.45, 0.45)), shirt, tint=True)
+    for x in (-0.27, 0.27):
+        m.add(tube([(x, 1.45, 0), (x * 1.1, 1.15, 0.02), (x * 1.08, 0.92, 0.04)], [0.06, 0.055, 0.05], nu=8), shirt, tint=True)
+        m.add(sphere((x * 1.08, 0.88, 0.04), 0.05), face)
+    m.add(cylinder((0, 1.5, 0), 0.05, 0.08), face)
+    m.add(ellipsoid((0, 1.66, 0.01), (0.1, 0.12, 0.11)), face)
+    m.add(ellipsoid((0, 1.72, -0.01), (0.105, 0.08, 0.11)), color((0.25, 0.17, 0.1)))
     m.write()
 
 
