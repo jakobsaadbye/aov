@@ -452,30 +452,43 @@ drawBanner :: (game: *Game) {
     drawTitle(banner.text, x, y + 1, size, ColorAlpha(banner.color, alpha));
 }
 
-// A key, and what it does, on the controls page, in a group of keys
+// A key, and what it does, on the controls page
 ControlLine :: struct {
-    group: string;
-    keys:  string;
-    what:  string;
+    keys: string;
+    what: string;
 }
 
-ControlLines :: [
-    ControlLine{"Your hero", "Right click", "Walk there"},
-    ControlLine{"Your hero", "Q W E R", "The abilities"},
-    ControlLine{"Your hero", "Left click", "An ability's icon: cast it"},
-    ControlLine{"Your hero", "S", "Stop"},
-    ControlLine{"Camera", "Space", "To your hero"},
-    ControlLine{"Camera", "Y", "Lock or unlock it"},
-    ControlLine{"Camera", "Wheel", "Zoom"},
-    ControlLine{"Camera", "Arrows", "Move it (also the edges)"},
-    ControlLine{"The game", "Esc or P", "This menu, and pause"},
-    ControlLine{"The game", "H", "These controls"},
-    ControlLine{"The game", "F5", "New game"},
-    ControlLine{"The game", "M", "Music on or off"},
-    ControlLine{"Watching and more", "Tab, 1-6", "Watch another (spectating)"},
-    ControlLine{"Watching and more", "F4", "Inspect the bots (Tab: next)"},
-    ControlLine{"Watching and more", "F8", "Save a recording"},
-    ControlLine{"Watching and more", "F1", "Console"},
+ControlGroup :: struct {
+    title: string;
+    lines: []ControlLine;
+}
+
+// In two columns: the first and third group on the left, the others on the right
+ControlGroups :: [
+    ControlGroup{"Your hero", [
+        ControlLine{"Right click", "Walk there"},
+        ControlLine{"Q W E R", "The abilities"},
+        ControlLine{"Left click", "An ability's icon: cast it"},
+        ControlLine{"S", "Stop"},
+    ]},
+    ControlGroup{"Camera", [
+        ControlLine{"Space", "To your hero"},
+        ControlLine{"Y", "Lock or unlock it"},
+        ControlLine{"Wheel", "Zoom"},
+        ControlLine{"Arrows", "Move it (also the edges)"},
+    ]},
+    ControlGroup{"The game", [
+        ControlLine{"Esc or P", "This menu, and pause"},
+        ControlLine{"H", "These controls"},
+        ControlLine{"F5", "New game"},
+        ControlLine{"M", "Music on or off"},
+    ]},
+    ControlGroup{"Watching and more", [
+        ControlLine{"Tab, 1-6", "Watch another (spectating)"},
+        ControlLine{"F4", "Inspect the bots (Tab: next)"},
+        ControlLine{"F8", "Save a recording"},
+        ControlLine{"F1", "Console"},
+    ]},
 ];
 
 drawDebug :: (game: *Game) {
@@ -554,7 +567,7 @@ drawPaused :: (game: *Game) {
     drawText(note, centerX - textWidth(note, 16) / 2, panel.y as int + PauseHeight - 44, 16, UiGoldDim);
 }
 
-// The keys and what they do, in groups: the first, third, ... group in the left column, the others in the right
+// The keys and what they do, in their groups, in two columns
 drawControls :: () {
     centerX := GetScreenWidth() / 2;
     lineHeight := 26;
@@ -562,20 +575,15 @@ drawControls :: () {
     groupGap := 18;
     columnWidth := 400;
 
-    // The group of each line, counting from 0, and the height of each column
-    groupOf: [32]int;   // At least as many as ControlLines
+    // The height of each column
     heights: [2]int;
-    group := -1;
-    for line, i in ControlLines {
-        if i == 0 || line.group != ControlLines[i - 1].group {
-            group += 1;
-            heights[group % 2] += titleHeight + groupGap;
-        }
-        groupOf[i] = group;
-        heights[group % 2] += lineHeight;
+    for group, g in ControlGroups {
+        column := g as int % 2;
+        if heights[column] > 0 { heights[column] += groupGap; }
+        heights[column] += titleHeight + group.lines.count as int * lineHeight;
     }
     width := columnWidth * 2 + 80;
-    height := 100 + math.max(heights[0], heights[1]) + 20;
+    height := 100 + math.max(heights[0], heights[1]) + 30;
     panel := Rectangle{(centerX - width / 2) as f32, ((GetScreenHeight() - height) / 2) as f32, width as f32, height as f32};
     uiPanel(panel);
     uiPlaque("Controls", centerX, panel.y as int - 26, 34);
@@ -583,18 +591,19 @@ drawControls :: () {
     drawText(hint, centerX - textWidth(hint, 18) / 2, panel.y as int + 34, 18, Parchment);
     uiDivider(centerX, panel.y as int + 72, width - 80);
 
-    ys := [panel.y as int + 96, panel.y as int + 96];
-    for line, i in ControlLines {
-        column := groupOf[i] % 2;
+    top := panel.y as int + 96;
+    ys := [top, top];
+    for group, g in ControlGroups {
+        column := g as int % 2;
         x := panel.x as int + 40 + column * columnWidth;
-        if i == 0 || groupOf[i] != groupOf[i - 1] {
-            if ys[column] > panel.y as int + 96 { ys[column] += groupGap; }
-            drawTitle(line.group, x, ys[column], 22, UiGoldDim);
-            ys[column] += titleHeight;
+        if ys[column] > top { ys[column] += groupGap; }
+        drawTitle(group.title, x, ys[column], 22, UiGoldDim);
+        ys[column] += titleHeight;
+        for line in group.lines {
+            drawText(line.keys, x + 10, ys[column], 18, UiGold);
+            drawText(line.what, x + 140, ys[column], 18, Parchment);
+            ys[column] += lineHeight;
         }
-        drawText(line.keys, x + 10, ys[column], 18, UiGold);
-        drawText(line.what, x + 140, ys[column], 18, Parchment);
-        ys[column] += lineHeight;
     }
 }
 
