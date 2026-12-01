@@ -178,16 +178,44 @@ drawMapIndicators :: (game: *Game, frame: Rectangle) {
     panel := mapIndicatorPanel(frame);
     uiPanel(panel, 0.6);
     slot := Rectangle{panel.x, panel.y + 8, panel.width, MapIndicatorSlot};
+    drawTimeIndicator(game, slot);
+    slot.y += MapIndicatorSlot;
     drawRushIndicator(game, slot);
 }
 
-// Rush hour: an icon for what it is now, in a ring that runs like a cooldown, and the seconds under it. Only what a
-// player could know: while it is calm, the ring fills as the calm goes on, and its last part, where the rush hour can
-// come, is marked. The mouse on it says the soonest and the latest
+// The time of day: the sun or the moon, in a ring that goes round once a day from midnight, and the time under it
+@private
+drawTimeIndicator :: (game: *Game, slot: Rectangle) {
+    day := game.daytime();
+    center := Vector2{slot.x + slot.width / 2, slot.y + 20};
+    inner: f32 = 15;
+    outer: f32 = 19;
+    DrawRing(center, inner, outer, 0, 360, 48, {0, 0, 0, 190});
+    // The night on the ring, dark blue, and the day, gold, up to now
+    DrawRing(center, inner + 0.5, outer - 0.5, -90, -90 + 360 * day.hour / 24, 48, ColorAlpha(UiGoldDim, 0.85));
+    DrawCircleV(center, inner - 1, {14, 16, 20, 235});
+
+    if day.lights > 0.5 { drawMoonIcon(center, {200, 215, 255, 255}); }
+    else                { drawSunIcon(center, {255, 210, 110, 255}); }
+
+    text := clockText(day.hour);
+    drawText(text, center.x as int - textWidth(text, 15) / 2, (center.y + outer + 3) as int, 15, Parchment);
+
+    if CheckCollisionPointRec(GetMousePosition(), slot) {
+        lines: [..]string;
+        lines.add(tprint("A day goes by in % minutes", (DayLength / 60) as int));
+        lines.add("Rush hour from 7 to 8 and from 15 to 17");
+        uiTooltip(slot, tprint("The time is %", text), UiGold, lines);
+        lines.free();
+    }
+}
+
+// Rush hour: an icon for what it is now, in a ring that runs like a cooldown, and the seconds under it. The clock says
+// when it comes, so the ring fills as the time to the next one runs out
 //
-//   calm     a clock, the ring filling, the seconds to the soonest it can come
+//   calm     a clock, the ring filling, the seconds to the next rush hour
 //   coming   a warning sign that pulses, the ring running out with the warning, the seconds to it
-//   rush     a car, the ring running out as it can end, the seconds to the latest it ends
+//   rush     a car, the ring running out, the seconds until it is over
 @private
 drawRushIndicator :: (game: *Game, slot: Rectangle) {
     traffic := &game.traffic;
@@ -195,35 +223,26 @@ drawRushIndicator :: (game: *Game, slot: Rectangle) {
     center := Vector2{slot.x + slot.width / 2, slot.y + 20};
     inner: f32 = 15;
     outer: f32 = 19;
-    soonest, latest := traffic.rushWindow();
+    seconds, _ := traffic.rushWindow();
 
     // How full the ring is, from 0 to 1, and its color
     fill: f32 = 0;
     ring := UiGoldDim;
-    seconds := 0;
     switch traffic.rush {
-        case .calm {
-            fill = traffic.rushFor / RushCalmHigh;
-            seconds = math.ceilf(soonest) as int;
-        }
+        case .calm { fill = traffic.rushFor / math.max(traffic.rushFor + traffic.rushLeft, 0.01); }
         case .coming {
             fill = traffic.rushLeft / RushWarning;
             ring = MinimapRush;
-            seconds = math.ceilf(soonest) as int;
         }
         case .rush {
-            fill = latest / RushLengthHigh;
+            fill = traffic.rushLeft / math.max(traffic.rushFor + traffic.rushLeft, 0.01);
             ring = MinimapRush;
-            seconds = math.ceilf(latest) as int;
         }
     }
     fill = math.clamp(fill, 0, 1);
 
-    // The ring: a dark track, the part where a rush hour can come while it is calm, and the fill from the top, clockwise
+    // The ring: a dark track, and the fill from the top, clockwise
     DrawRing(center, inner, outer, 0, 360, 48, {0, 0, 0, 190});
-    if traffic.rush == .calm {
-        DrawRing(center, inner, outer, -90 + 360 * RushCalmLow / RushCalmHigh, 270, 32, ColorAlpha(MinimapRush, 0.35));
-    }
     if fill > 0 { DrawRing(center, inner + 0.5, outer - 0.5, -90, -90 + 360 * fill, 48, ring); }
     DrawCircleV(center, inner - 1, {14, 16, 20, 235});
 
@@ -238,7 +257,7 @@ drawRushIndicator :: (game: *Game, slot: Rectangle) {
     }
 
     // The seconds under it
-    text := tprint("%", seconds);
+    text := tprint("%", math.ceilf(seconds) as int);
     color := Parchment;
     if traffic.rush != .calm { color = MinimapRush; }
     drawText(text, center.x as int - textWidth(text, 15) / 2, (center.y + outer + 3) as int, 15, color);
@@ -247,20 +266,35 @@ drawRushIndicator :: (game: *Game, slot: Rectangle) {
     if CheckCollisionPointRec(GetMousePosition(), slot) {
         lines: [..]string;
         title := "Rush hour";
+        at := clockText(traffic.hour + seconds / SecondsPerHour);
         switch traffic.rush {
-            case .calm {
-                if soonest > RushWarning + 0.5 { lines.add(tprint("Can come in % to % s", math.ceilf(soonest) as int, math.ceilf(latest) as int)); }
-                else { lines.add(tprint("Can come any moment, at the latest in % s", math.ceilf(latest) as int)); }
-            }
-            case .coming { lines.add(tprint("Comes in % s", math.ceilf(soonest) as int)); }
+            case .calm   { lines.add(tprint("Comes at %, in % s", at, math.ceilf(seconds) as int)); }
+            case .coming { lines.add(tprint("Comes in % s", math.ceilf(seconds) as int)); }
             case .rush {
                 title = "Rush hour now";
-                lines.add(tprint("Over in % to % s", math.ceilf(soonest) as int, math.ceilf(latest) as int));
+                lines.add(tprint("Until %, % s more", at, math.ceilf(seconds) as int));
             }
         }
         uiTooltip(slot, title, UiGold, lines);
         lines.free();
     }
+}
+
+@private
+drawSunIcon :: (center: Vector2, color: Color) {
+    DrawCircleV(center, 5, color);
+    for i in 0..8 {
+        angle := i as f32 * Pi / 4;
+        direction := Vector2{math.cosf(angle), math.sinf(angle)};
+        DrawLineEx(center + direction * 7, center + direction * 10, 2, color);
+    }
+}
+
+// A crescent: a disc with a dark one over it, a little to the side
+@private
+drawMoonIcon :: (center: Vector2, color: Color) {
+    DrawCircleV(center, 8, color);
+    DrawCircleV(center + Vector2{4, -3}, 7, {14, 16, 20, 255});
 }
 
 @private

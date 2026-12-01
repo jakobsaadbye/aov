@@ -2,8 +2,9 @@ namespace core;
 
 // What happens to the traffic now and then, to keep a crossing from being the same every time:
 //
-//   * Rush hour: after a calm while, a warning, then for a few seconds the cars come much closer after each other, so
-//     there are hardly any gaps. Wait it out, or get across before it comes.
+//   * Rush hour: when people go to work, from 7 to 8, and home again, from 15 to 17 on the clock of the day (daytime.sd),
+//     after a warning, the cars come much closer after each other, so there are hardly any gaps. Wait it out, or get
+//     across before it comes.
 //   * Ambulances: a siren, and a couple of seconds later three ambulances come down three lanes next to each other, much
 //     faster than the cars, with their lights flashing; the one in the middle a bit ahead. Arrows flash down their
 //     lanes until they come.
@@ -20,12 +21,9 @@ RushPhase :: enum {
     rush,
 }
 
-RushCalmLow    :: 35.0;     // Seconds of calm between two rush hours, at random between these
-RushCalmHigh   :: 55.0;
-RushWarning    :: 5.0;      // Seconds of warning
-RushLengthLow  :: 9.0;      // Seconds a rush hour lasts
-RushLengthHigh :: 13.0;
-RushGap        :: 0.35;     // Times the room between the cars of a lane in rush hour
+RushHours   :: [7.0, 8.0, 15.0, 17.0];  // The rush hours of a day: from and to, on the clock
+RushWarning :: 5.0;      // Seconds of warning
+RushGap     :: 0.35;     // Times the room between the cars of a lane in rush hour
 
 EmergencyEveryLow  :: 30.0; // Seconds between two ambulances, at random between these
 EmergencyEveryHigh :: 55.0;
@@ -37,28 +35,23 @@ EmergencyBehind    :: 7.0;  // How far the ones at the sides are behind the one 
 startEvents :: method (traffic: *Traffic, rng: *random.Random) {
     traffic.hasEvents = true;
     traffic.rush = .calm;
-    traffic.rushLeft = rng.uniform(RushCalmLow, RushCalmHigh) as f32;
-    traffic.rushFor = 0;
+    traffic.hour = StartHour;      // The road was filled before, as if driving for a while: the day starts now
     traffic.nextEmergency = rng.uniform(EmergencyEveryLow, EmergencyEveryHigh) as f32;
     traffic.emergencyLane = -1;
 }
 
 updateEvents :: method (traffic: *Traffic, dt: f32, rng: *random.Random) {
+    traffic.hour = math.fmodf(traffic.hour + dt / SecondsPerHour, 24);
     if !traffic.hasEvents { return; }
 
-    traffic.rushLeft -= dt;
-    traffic.rushFor += dt;
-    if traffic.rushLeft <= 0 {
-        traffic.rushFor = 0;
-        switch traffic.rush {
-            case .calm   { traffic.startRush(rng, warning: true); }
-            case .coming { traffic.startRush(rng, warning: false); }
-            case .rush {
-                traffic.rush = .calm;
-                traffic.rushLeft = rng.uniform(RushCalmLow, RushCalmHigh) as f32;
-            }
-        }
+    phase, left, since := rushPhaseAt(traffic.hour);
+    if phase == .rush && traffic.rush != .rush {
+        // The next car of every lane comes sooner too
+        for *lane in traffic.lanes { lane.spawnTimer *= RushGap; }
     }
+    traffic.rush = phase;
+    traffic.rushLeft = left;
+    traffic.rushFor = since;
 
     if traffic.emergencyLane >= 0 {
         traffic.emergencyIn -= dt;
@@ -73,29 +66,33 @@ updateEvents :: method (traffic: *Traffic, dt: f32, rng: *random.Random) {
     }
 }
 
-// The warning of a rush hour, or the rush hour itself
-startRush :: method (traffic: *Traffic, rng: *random.Random, warning: bool) {
-    if warning {
-        traffic.rush = .coming;
-        traffic.rushLeft = RushWarning;
-        return;
+// The phase of rush hour at an hour of the day, the seconds until it changes, and the seconds since it began
+rushPhaseAt :: (hour: f32) -> RushPhase, f32, f32 {
+    warning := RushWarning / SecondsPerHour;    // In hours
+    // Hours from a to b, going forward round the clock
+    ahead :: (a: f32, b: f32) -> f32 { return math.fmodf(b - a + 48, 24); };
+
+    nextStart: f32 = 24;     // Hours to the start of the next warning
+    lastEnd: f32 = 24;       // and since the end of the last rush hour
+    for i in 0..RushHours.count / 2 {
+        from := RushHours[i * 2];
+        to   := RushHours[i * 2 + 1];
+        if ahead(from, hour) < to - from {
+            return .rush, ahead(hour, to) * SecondsPerHour, ahead(from, hour) * SecondsPerHour;
+        }
+        if ahead(hour, from) <= warning {
+            return .coming, ahead(hour, from) * SecondsPerHour, (warning - ahead(hour, from)) * SecondsPerHour;
+        }
+        nextStart = math.min(nextStart, ahead(hour, from) - warning);
+        lastEnd = math.min(lastEnd, ahead(to, hour));
     }
-    traffic.rush = .rush;
-    traffic.rushLeft = rng.uniform(RushLengthLow, RushLengthHigh) as f32;
-    // The next car of every lane comes sooner too
-    for *lane in traffic.lanes { lane.spawnTimer *= RushGap; }
+    return .calm, nextStart * SecondsPerHour, lastEnd * SecondsPerHour;
 }
 
-// What a player can know of the next rush hour, or of the one that is on: the soonest and the latest it starts (or ends,
-// in a rush hour), in seconds from now. A calm lasts RushCalmLow to RushCalmHigh seconds and then comes the warning;
-// only how long this one has lasted is known, not the random number that ends it
+// When the next rush hour starts, or the one that is on ends, in seconds from now. The clock says it to the second
 rushWindow :: method (traffic: *Traffic) -> f32, f32 {
-    switch traffic.rush {
-        case .calm   { return math.max(RushCalmLow - traffic.rushFor, 0) + RushWarning, math.max(RushCalmHigh - traffic.rushFor, 0) + RushWarning; }
-        case .coming { return traffic.rushLeft, traffic.rushLeft; }
-        case .rush   { return math.max(RushLengthLow - traffic.rushFor, 0), math.max(RushLengthHigh - traffic.rushFor, 0); }
-    }
-    return 0, 0;
+    if traffic.rush == .calm { return traffic.rushLeft + RushWarning, traffic.rushLeft + RushWarning; }
+    return traffic.rushLeft, traffic.rushLeft;
 }
 
 // Times the room between the cars of a lane, now

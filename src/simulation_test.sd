@@ -810,6 +810,7 @@ clearRoad :: (game: *core.Game) {
     for *car in game.traffic.cars { car.isActive = false; }
     for *lane in game.traffic.lanes { lane.spawnTimer = 100000; }
     game.traffic.hasEvents = false;
+    game.traffic.rush = .calm;
     game.traffic.emergencyLane = -1;
     game.slicks.list.clear();
     game.slicks.nextIn = 100000;
@@ -983,25 +984,36 @@ testHazards :: () {
     you.backpack = core.Backpack{};
     you.refreshStats();
 
-    // Rush hour: a warning, then the cars come closer after each other, then calm again
+    // Rush hour comes by the clock, from 7 to 8: a warning, then the cars come closer after each other, then calm again
     traffic := &game.traffic;
     traffic.hasEvents = true;
     traffic.nextEmergency = 100000;
-    traffic.rush = .calm;
-    traffic.rushLeft = 0.01;
+    traffic.hour = 6;
+    game.simulate(Dt);
+    assert(traffic.rush == .calm);
+    seconds, _ := traffic.rushWindow();
+    assert(near(seconds, core.SecondsPerHour, 0.1));     // To 7:00
+    traffic.hour = 7 - core.RushWarning / core.SecondsPerHour + 0.001;
     game.simulate(Dt);
     assert(traffic.rush == .coming);
     calmGap := core.minSpawnGap(traffic, 20);
     for 0..((core.RushWarning + 0.1) * 60) as int { game.simulate(Dt); }
     assert(traffic.rush == .rush && traffic.rushGap() < 1);
     assert(core.minSpawnGap(traffic, 20) < calmGap + 0.01);
-    for 0..((core.RushLengthHigh + 0.1) * 60) as int { game.simulate(Dt); }
+    for 0..((core.SecondsPerHour + 0.1) * 60) as int { game.simulate(Dt); }
+    assert(traffic.rush == .calm && traffic.hour > 8);
+    // And at 15, for two hours
+    traffic.hour = 15.5;
+    game.simulate(Dt);
+    assert(traffic.rush == .rush);
+    traffic.hour = 23;
+    game.simulate(Dt);
     assert(traffic.rush == .calm);
 
     // An ambulance: its siren, then it comes down its lane much faster than the cars of the lane
     clearRoad(game);
     traffic.hasEvents = true;
-    traffic.rushLeft = 1000;
+    traffic.hour = 23;      // No rush hour until morning
     traffic.sirenFor(9);
     for 0..((core.EmergencyWarning + 0.1) * 60) as int { game.simulate(Dt); }
     ambulance: ?core.Car = null;

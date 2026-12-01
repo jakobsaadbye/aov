@@ -138,3 +138,19 @@ cityBlocks :: () -> [..]Rectangle {
     }
     return blocks;
 }
+
+// The bulb of a street lamp, in the model: at the end of its arm (tools/make_models.py make_lamp)
+LampBulb :: Vector3{1.65, 6.86, 0};
+
+// Where the bulbs of the street lamps are
+lampBulbs :: (scenery: []Decoration) -> [..]Vector3 {
+    bulbs: [..]Vector3;
+    for decoration in scenery {
+        if decoration.kind != .lamp { continue; }
+        angle := decoration.angle * Deg2Rad;
+        // Turned round y as raylib turns the model
+        offset := Vector3{LampBulb.x * math.cosf(angle) + LampBulb.z * math.sinf(angle), LampBulb.y, -LampBulb.x * math.sinf(angle) + LampBulb.z * math.cosf(angle)};
+        bulbs.add(decoration.position + offset * decoration.size.x);
+    }
+    return bulbs;
+}

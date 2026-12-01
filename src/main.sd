@@ -78,7 +78,7 @@ main :: () {
         game.sounds.update(dt);
 
         BeginDrawing();
-        ClearBackground(core.SkyColor);
+        ClearBackground(console.session.game.daytime().background);
         game.drawScene(&assets);
         core.profileBegin(.hud);
         game.drawHud(&assets);

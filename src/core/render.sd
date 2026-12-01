@@ -13,6 +13,9 @@ drawScene :: method (game: *Game, assets: *Assets) {
     profileBegin(.scene);
     defer profileEnd(.scene);
     assets.lighting.setCamera(game.camera.view);
+    day := game.daytime();
+    assets.lighting.setDaytime(day, game.time);
+    assets.laneMarkingsMaterial.maps[MaterialMapIndex.materialMapAlbedo].color = tinted(LaneLineColor, day.tint);
 
     // raylib's near plane of 0.01 leaves the depth buffer too little precision at the distance of the camera, and the
     // flat layers on the ground (the grass, the road, the shadows) flicker through each other
@@ -25,7 +28,7 @@ drawScene :: method (game: *Game, assets: *Assets) {
     DrawMesh(assets.ground, assets.groundMaterial, MatrixIdentity());
     DrawMesh(assets.road, assets.roadMaterial, MatrixTranslate(0, 0.06, 0));
     DrawMesh(assets.laneMarkings, assets.laneMarkingsMaterial, MatrixIdentity());
-    drawGoalStrip(game.you().startSide.opposite());
+    drawGoalStrip(game.you().startSide.opposite(), day);
     drawSlicks(game);
     drawEmergencyWarning(game);
     drawTimetable(game);
@@ -37,7 +40,7 @@ drawScene :: method (game: *Game, assets: *Assets) {
     }
     frustum := game.camera.frustum();
     profileBegin(.scenery);
-    assets.drawScenery(&frustum);
+    assets.drawScenery(&frustum, day, game.time);
     profileEnd(.scenery);
 
     profileBegin(.cars);
@@ -64,6 +67,7 @@ drawScene :: method (game: *Game, assets: *Assets) {
             DrawCube(rect.center().at(0.12 + car.layer as f32 * 0.006), rect.width + 0.4, 0.02, rect.height + 0.4, ShadowColor);
         }
     }
+    if day.lights > 0.05 { drawCarLights(game, assets, &frustum, day.lights); }
     game.effects.drawRings();
     drawItem(game, assets);
     drawItemAuras(game);
@@ -135,11 +139,73 @@ flatMesh :: (rects: []Rectangle, y: f32) -> Mesh {
 }
 
 // A light strip on the side of the road where the heroes are going
-drawGoalStrip :: (side: Side) {
+drawGoalStrip :: (side: Side, day: Daytime) {
     width := MapHalfWidth - GoalX;
     center := Vector3{side.sign() * (GoalX + width * 0.5), 0.08, 0};
-    DrawCube(center, width, 0.02, MapHalfLength * 2, {255, 240, 150, 40});
-    DrawCube(Vector3{side.sign() * GoalX, 0.1, 0}, 0.25, 0.02, MapHalfLength * 2, {255, 240, 150, 160});
+    DrawCube(center, width, 0.02, MapHalfLength * 2, tinted({255, 240, 150, 40}, day.tint));
+    DrawCube(Vector3{side.sign() * GoalX, 0.1, 0}, 0.25, 0.02, MapHalfLength * 2, tinted({255, 240, 150, 160}, day.tint));
+}
+
+// The lights of the cars when it is dark: headlights that light the road in front of them, tail lights, and the flashing
+// lights of the ambulances on the road around them. Pools of light on the road, added to it
+drawCarLights :: (game: *Game, assets: *Assets, frustum: *ViewFrustum, lights: f32) {
+    rlDisableDepthMask();
+    BeginBlendMode(BlendMode.additive as int);
+    rlSetTexture(assets.lightPool.id);
+    rlBegin(RlQuads);
+    for *car in game.traffic.cars {
+        if !car.isActive || !frustum.sees(car.position(), car.length() * 0.5 + 16) { continue; }
+        front := car.position().z + car.length() * 0.5;
+        x := car.position().x;
+        y := 0.14 + car.layer as f32 * 0.006;
+        // The headlights: a fan on the road, from the front of the car, widening and fading ahead of it. The middle of the
+        // round spot is at the car, so it is brightest there
+        near := CarWidth * 0.45;
+        far := 5.5;
+        reach := 15.0;
+        rlColor4ub(255, 232, 180, (150 * lights) as u8);
+        rlTexCoord2f(0.5 - near / far * 0.5, 0.5); rlVertex3f(x - near, y, front);
+        rlTexCoord2f(0, 1); rlVertex3f(x - far, y, front + reach);
+        rlTexCoord2f(1, 1); rlVertex3f(x + far, y, front + reach);
+        rlTexCoord2f(0.5 + near / far * 0.5, 0.5); rlVertex3f(x + near, y, front);
+        // The tail lights: a red glow on the road behind
+        back := car.position().z - car.length() * 0.5;
+        glow: f32 = 2.2;
+        if car.isBraking { glow = 3.4; }
+        rlColor4ub(255, 40, 30, (110 * lights) as u8);
+        groundQuad(x, back - 0.6, y, glow * 1.4, glow);
+        // An ambulance lights the road around it, red and blue
+        if car.kind == .ambulance {
+            color := flashColor(game.time, 0);
+            rlColor4ub(color.r, color.g, color.b, (170 * lights) as u8);
+            groundQuad(x, car.position().z, y + 0.01, 8, 8);
+        }
+    }
+    rlEnd();
+    rlSetTexture(0);
+    EndBlendMode();
+    rlEnableDepthMask();
+
+    // The lamps of the cars themselves, unlit, so they glow
+    for *car in game.traffic.cars {
+        if !car.isActive || !frustum.sees(car.position(), car.length() * 0.5 + 1) { continue; }
+        p := car.position();
+        front := Vector3{p.x, 1.0, p.z + car.length() * 0.5 + 0.06};
+        back := Vector3{p.x, 1.1, p.z - car.length() * 0.5 - 0.06};
+        for side in [-1.0, 1.0] {
+            DrawCube(front + Vector3{side * (CarWidth * 0.5 - 0.7), 0, 0}, 0.9, 0.35, 0.12, ColorAlpha({255, 248, 220, 255}, lights));
+            DrawCube(back + Vector3{side * (CarWidth * 0.5 - 0.6), 0, 0}, 0.8, 0.3, 0.12, ColorAlpha({220, 30, 25, 255}, lights));
+        }
+    }
+}
+
+// A square of the round light texture on the ground, around a point, half as wide and long as given
+@private
+groundQuad :: (x: f32, z: f32, y: f32, halfWidth: f32, halfLength: f32) {
+    rlTexCoord2f(0, 0); rlVertex3f(x - halfWidth, y, z - halfLength);
+    rlTexCoord2f(0, 1); rlVertex3f(x - halfWidth, y, z + halfLength);
+    rlTexCoord2f(1, 1); rlVertex3f(x + halfWidth, y, z + halfLength);
+    rlTexCoord2f(1, 0); rlVertex3f(x + halfWidth, y, z - halfLength);
 }
 
 drawCar :: (game: *Game, assets: *Assets, car: *Car) {

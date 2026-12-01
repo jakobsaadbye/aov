@@ -316,9 +316,14 @@ spawnSlick :: (game: *core.Game, x: ?f32, z: ?f32) {
     core.spawnSlickAt(game, x, z);
 }
 
-@consoleCommand("Starts a rush hour now, after its warning")
+@consoleCommand("Moves the clock on to the warning of the next rush hour")
 rushHour :: (game: *core.Game) {
     core.startRushHour(game);
+}
+
+@consoleCommand("Sets the time of day, in hours on a 24 hour clock, e.g setTime 21.5")
+setTime :: (game: *core.Game, hour: f32) {
+    core.setTimeOfDay(game, hour);
 }
 
 @consoleCommand("Sounds the siren of the ambulances, around a lane or a random one")
