@@ -38,6 +38,7 @@ startEvents :: method (traffic: *Traffic, rng: *random.Random) {
     traffic.hasEvents = true;
     traffic.rush = .calm;
     traffic.rushLeft = rng.uniform(RushCalmLow, RushCalmHigh) as f32;
+    traffic.rushFor = 0;
     traffic.nextEmergency = rng.uniform(EmergencyEveryLow, EmergencyEveryHigh) as f32;
     traffic.emergencyLane = -1;
 }
@@ -46,7 +47,9 @@ updateEvents :: method (traffic: *Traffic, dt: f32, rng: *random.Random) {
     if !traffic.hasEvents { return; }
 
     traffic.rushLeft -= dt;
+    traffic.rushFor += dt;
     if traffic.rushLeft <= 0 {
+        traffic.rushFor = 0;
         switch traffic.rush {
             case .calm   { traffic.startRush(rng, warning: true); }
             case .coming { traffic.startRush(rng, warning: false); }
@@ -81,6 +84,18 @@ startRush :: method (traffic: *Traffic, rng: *random.Random, warning: bool) {
     traffic.rushLeft = rng.uniform(RushLengthLow, RushLengthHigh) as f32;
     // The next car of every lane comes sooner too
     for *lane in traffic.lanes { lane.spawnTimer *= RushGap; }
+}
+
+// What a player can know of the next rush hour, or of the one that is on: the soonest and the latest it starts (or ends,
+// in a rush hour), in seconds from now. A calm lasts RushCalmLow to RushCalmHigh seconds and then comes the warning;
+// only how long this one has lasted is known, not the random number that ends it
+rushWindow :: method (traffic: *Traffic) -> f32, f32 {
+    switch traffic.rush {
+        case .calm   { return math.max(RushCalmLow - traffic.rushFor, 0) + RushWarning, math.max(RushCalmHigh - traffic.rushFor, 0) + RushWarning; }
+        case .coming { return traffic.rushLeft, traffic.rushLeft; }
+        case .rush   { return math.max(RushLengthLow - traffic.rushFor, 0), math.max(RushLengthHigh - traffic.rushFor, 0); }
+    }
+    return 0, 0;
 }
 
 // Times the room between the cars of a lane, now
