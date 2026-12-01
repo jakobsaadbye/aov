@@ -218,7 +218,7 @@ swerveAtCones :: method (game: *Game, dt: f32) {
                 continue;
             }
             side := 1;
-            if lane == LaneCount - 1 || (lane > 0 && c % 2 == 0) { side = -1; }
+            if !isRoadLane(lane + 1) || (isRoadLane(lane - 1) && c % 2 == 0) { side = -1; }
             game.traffic.moveToLane(c as int, lane + side);
         }
     }

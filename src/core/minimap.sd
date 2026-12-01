@@ -10,7 +10,7 @@ use raylib;
 //
 // It grows with the window: a share of its height (MinimapHeightShare), at least MinimapMinHeight
 
-MinimapHeightShare :: 0.160;    // Of the height of the window. The field is twice as wide as it is high
+MinimapHeightShare :: 0.160;    // Of the height of the window. The field is as wide as it is, for that height
 MinimapMinHeight   :: 170;
 MinimapMaxHeight   :: 360;
 MinimapMargin :: 16;        // From the corner of the window
@@ -31,7 +31,7 @@ minimapField :: () -> Rectangle {
     return {
         (MinimapMargin + MinimapFrame) as f32,
         GetScreenHeight() as f32 - MinimapMargin - MinimapFrame - height,
-        height * 2,
+        math.floorf(height * MapHalfWidth / MapHalfLength),       // As wide as the field is, for its length
         height,
     };
 }
@@ -68,7 +68,19 @@ drawMinimap :: (game: *Game) {
     roadRight := toMinimap(field, {RoadHalfWidth, MapHalfLength});
     road := Rectangle{roadLeft.x, field.y, roadRight.x - roadLeft.x, field.height};
     DrawRectangleGradientV(road.x as int, road.y as int, road.width as int, road.height as int, MinimapRoad, ColorBrightness(MinimapRoad, -0.25));
+    // The bus lanes, red, and the traffic islands, a curb with grass
+    laneWide := LaneWidth / (MapHalfWidth * 2) * field.width;
+    for lane in 0..LaneCount {
+        x := toMinimap(field, {laneCenter(lane as int), 0}).x;
+        kind := laneKind(lane as int);
+        if kind == .bus { DrawRectangleRec({x - laneWide / 2, field.y, laneWide, field.height}, {150, 62, 52, 200}); }
+        if kind == .island {
+            DrawRectangleRec({x - laneWide / 2, field.y, laneWide, field.height}, {176, 172, 164, 255});
+            DrawRectangleRec({x - laneWide / 2 + 1, field.y, laneWide - 2, field.height}, {92, 138, 70, 255});
+        }
+    }
     for lane in 1..LaneCount {
+        if laneKind(lane as int - 1) == .island || laneKind(lane as int) == .island { continue; }
         x := toMinimap(field, {-RoadHalfWidth + lane as f32 * LaneWidth, 0}).x;
         // Dashed, as on the road
         y := field.y + 2;

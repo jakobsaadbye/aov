@@ -61,6 +61,7 @@ main :: () {
     testTalents();
     testRedesignedKits();
     testNewItems();
+    testLanes();
     fmt.print("All simulation tests passed");
 }
 
@@ -94,7 +95,7 @@ testWalls :: () {
 
     // Allan walks straight into the long wall on the start side, and stops there
     game.spawnHero(0, .allan);
-    game.you().hero.position = Vector3{-108, 0, 30};
+    game.you().hero.position = Vector3{-72, 0, 30};
     game.you().hero.moveTo(Vector3{0, 0, 30});
     for 0..600 { game.simulate(Dt); }
     wallSide := -core.RoadHalfWidth - core.WallWidth;
@@ -103,13 +104,13 @@ testWalls :: () {
 
     // Ghosty floats through it
     game.spawnHero(0, .ghosty);
-    game.you().hero.position = Vector3{-108, 0, 30};
+    game.you().hero.position = Vector3{-72, 0, 30};
     game.you().hero.moveTo(Vector3{-78, 0, 30});
     for 0..600 { game.simulate(Dt); }
     assert(near(game.you().hero.position.x, -78, 0.01));
 
     // Nobody leaves the field
-    game.you().hero.position = Vector3{-118, 0, 0};
+    game.you().hero.position = Vector3{-82, 0, 0};
     game.you().hero.moveTo(Vector3{-248, 0, 0});
     for 0..600 { game.simulate(Dt); }
     assert(game.you().hero.position.x >= -core.MapHalfWidth);
@@ -242,7 +243,7 @@ testHealth :: () {
     // Nothing heals him, on the road or off it
     for 0..(3 * 60) { game.simulate(Dt); }
     assert(game.you().hero.health < maxHealth * 0.6);
-    game.you().hero.position = Vector3{-108, 0, 0};
+    game.you().hero.position = Vector3{-72, 0, 0};
     for 0..(6 * 60) { game.simulate(Dt); }
     assert(game.you().hero.health < maxHealth * 0.6);
 
@@ -275,7 +276,8 @@ testCrossing :: () {
     assert(game.you().hero.kind != .allan);
 
     // The next hero starts on the far side, and crosses back, in at the opening there and out at the first one
-    assert(game.you().startSide == .right && near(game.you().hero.position.x, -core.SpawnX));
+    // On the pavement of the far side: near where it starts (some heroes don't stand still, e.g Mads rolls)
+    assert(game.you().startSide == .right && game.you().hero.position.x > core.RoadHalfWidth + core.WallWidth);
     walkTo(game, game.world.exit.at() + Vector3{4, 0, 0});
     walkTo(game, game.world.exit.at() - Vector3{4, 0, 0});
     walkTo(game, game.world.entrance.at() + Vector3{4, 0, 0});
@@ -505,14 +507,14 @@ testNewHeroes :: () {
 
     // Her rewind takes her back to where she was, with the health she had then
     clearRoad(game);
-    game.you().hero.position = Vector3{-118, 0, 0};
-    walkTo(game, Vector3{-108, 0, 0});
+    game.you().hero.position = Vector3{-82, 0, 0};
+    walkTo(game, Vector3{-72, 0, 0});
     game.you().hero.health = 5;
     for 0..200 { game.simulate(Dt); }            // Standing still, so the last 3 seconds are all here
-    game.you().hero.moveTo(Vector3{-118, 0, 20});
+    game.you().hero.moveTo(Vector3{-82, 0, 20});
     for 0..60 { game.simulate(Dt); }
     game.useAbility(1);
-    assert(game.you().hero.position.distance(Vector3{-108, 0, 0}) < 2.5);
+    assert(game.you().hero.position.distance(Vector3{-72, 0, 0}) < 2.5);
 }
 
 testCommands :: () {
@@ -523,17 +525,17 @@ testCommands :: () {
 
     // A move is carried out in the next simulate
     you := game.you();
-    you.hero.position = Vector3{-118, 0, 0};
-    you.order(core.Command{move: {-108, 0}});
+    you.hero.position = Vector3{-82, 0, 0};
+    you.order(core.Command{move: {-72, 0}});
     for 0..120 { game.simulate(Dt); }
-    assert(you.hero.ground().distance({-108, 0}) < 0.5 && you.commands.count == 0);
+    assert(you.hero.ground().distance({-72, 0}) < 0.5 && you.commands.count == 0);
 
     // A stunned hero doesn't move, and doesn't cast
     you.hero.addStatus(.stun, 1);
-    you.order(core.Command{move: {-118, 0}});
+    you.order(core.Command{move: {-82, 0}});
     game.simulate(Dt);
     for 0..30 { game.simulate(Dt); }
-    assert(you.hero.ground().distance({-108, 0}) < 0.5);
+    assert(you.hero.ground().distance({-72, 0}) < 0.5);
     assert(!you.hero.abilityReady(0));
 }
 
@@ -546,47 +548,47 @@ testEnemySpells :: () {
 
     // The butcher's hook only bites into cars: it goes past an enemy, which stays where it was
     game.spawnHero(0, .butcher);
-    game.you().hero.position = Vector3{-118, 0, 0};
-    enemy.hero.position = Vector3{-103, 0, 0};
-    game.cast(0, 0, {-98, 0});
+    game.you().hero.position = Vector3{-82, 0, 0};
+    enemy.hero.position = Vector3{-67, 0, 0};
+    game.cast(0, 0, {-62, 0});
     for 0..120 { game.simulate(Dt); }
-    assert(near(enemy.hero.position.x, -103, 0.01) && enemy.hero.harmedBy < 0);
+    assert(near(enemy.hero.position.x, -67, 0.01) && enemy.hero.harmedBy < 0);
     assert(!game.you().hero.hook.hasValue());
 
     // Bjørn's bash stuns the nearest enemy and knocks it away from him
     game.spawnHero(0, .bjorn);
-    game.you().hero.position = Vector3{-118, 0, 0};
-    enemy.hero.position = Vector3{-115, 0, 0};
+    game.you().hero.position = Vector3{-82, 0, 0};
+    enemy.hero.position = Vector3{-79, 0, 0};
     enemy.hero.clearStatus(.stun);
     bashSlot := 1;
-    game.cast(0, bashSlot, {-115, 0});
+    game.cast(0, bashSlot, {-79, 0});
     assert(enemy.hero.timeLeft(.stun) > 1);
     for 0..60 { game.simulate(Dt); }
-    assert(near(enemy.hero.position.x, -115 + 9, 0.3));
+    assert(near(enemy.hero.position.x, -79 + 9, 0.3));
 
     // Out of reach, it isn't cast at all
     game.you().hero.cooldowns[bashSlot] = 0;
-    enemy.hero.position = Vector3{-98, 0, 0};
-    game.cast(0, bashSlot, {-98, 0});
+    enemy.hero.position = Vector3{-62, 0, 0};
+    game.cast(0, bashSlot, {-62, 0});
     assert(game.you().hero.abilityReady(bashSlot));
 
     // Mira locks the enemy nearest the point in time
     game.spawnHero(0, .mira);
     enemy.hero.clearStatus(.stun);
-    game.you().hero.position = Vector3{-118, 0, 0};
-    enemy.hero.position = Vector3{-108, 0, 5};
-    game.cast(0, 2, {-109, 4});
+    game.you().hero.position = Vector3{-82, 0, 0};
+    enemy.hero.position = Vector3{-72, 0, 5};
+    game.cast(0, 2, {-73, 4});
     assert(enemy.hero.timeLeft(.timeLock) > 1.9 && !enemy.hero.canAct());
-    enemy.order(core.Command{move: {-118, 20}});
+    enemy.order(core.Command{move: {-82, 20}});
     for 0..60 { game.simulate(Dt); }
-    assert(near(enemy.hero.position.x, -108) && near(enemy.hero.position.z, 5));
+    assert(near(enemy.hero.position.x, -72) && near(enemy.hero.position.z, 5));
 
     // Frosty's cold snap freezes the enemies around him too, for less time than the cars
     game.spawnHero(0, .frosty);
     enemy.hero.clearStatus(.timeLock);
-    game.you().hero.position = Vector3{-118, 0, 0};
-    enemy.hero.position = Vector3{-108, 0, 0};
-    game.cast(0, 0, {-118, 0});
+    game.you().hero.position = Vector3{-82, 0, 0};
+    enemy.hero.position = Vector3{-72, 0, 0};
+    game.cast(0, 0, {-82, 0});
     assert(enemy.hero.has(.frozen) && !enemy.hero.canAct() && enemy.hero.harmedBy == 0);
     assert(enemy.hero.timeLeft(.frozen) < 2.5);
     for 0..90 { game.simulate(Dt); }
@@ -594,15 +596,15 @@ testEnemySpells :: () {
 
     // but not the ones out of its reach
     game.you().hero.cooldowns[0] = 0;
-    enemy.hero.position = Vector3{-118 + 25, 0, 0};
-    game.cast(0, 0, {-118, 0});
+    enemy.hero.position = Vector3{-82 + 25, 0, 0};
+    game.cast(0, 0, {-82, 0});
     assert(!enemy.hero.has(.frozen));
 
     // Magnus pulls the enemy nearest the cursor right up to him, from as far as 32
     game.spawnHero(0, .magnus);
-    game.you().hero.position = Vector3{-118, 0, 0};
-    enemy.hero.position = Vector3{-118, 0, 23};
-    game.cast(0, 1, {-118, 23});
+    game.you().hero.position = Vector3{-82, 0, 0};
+    enemy.hero.position = Vector3{-82, 0, 23};
+    game.cast(0, 1, {-82, 23});
     assert(enemy.hero.displacement.hasValue() && game.you().hero.attracting == 1 && enemy.hero.harmedBy == 0);
     for 0..90 { game.simulate(Dt); }
     assert(enemy.hero.ground().distance(game.you().hero.ground()) < 3);
@@ -686,7 +688,7 @@ testRecording :: () {
     defer game.free();
     rng := random.newRandom(1);
     for frame in 0..900 {
-        if frame == 100 { game.you().order(core.Command{move: {-108, 20}}); }
+        if frame == 100 { game.you().order(core.Command{move: {-72, 20}}); }
         if frame == 400 { game.you().order(core.Command{cast: {slot: 0, target: {-40, 0}}}); }
         if frame == 600 {
             // A new game with easier bots, as F5 after changing the difficulty while paused
@@ -885,9 +887,9 @@ testItems :: () {
     assert(game.items.onRoad.hasValue());
 
     // Walking over it puts it in the backpack, and a new one is on its way
-    game.items.onRoad = core.GroundItem{kind: .firstAid, position: {-108, 0}};
+    game.items.onRoad = core.GroundItem{kind: .firstAid, position: {-72, 0}};
     health := you.hero.maxHealth();
-    walkTo(game, Vector3{-108, 0, 0});
+    walkTo(game, Vector3{-72, 0, 0});
     assert(you.backpack.count == 1 && you.backpack.items[0] == .firstAid);
     assert(!game.items.onRoad.hasValue() && game.items.nextIn >= core.ItemEveryLow);
     assert(near(you.hero.maxHealth(), health * 1.4));
@@ -1014,7 +1016,7 @@ testHazards :: () {
     clearRoad(game);
     traffic.hasEvents = true;
     traffic.hour = 23;      // No rush hour until morning
-    traffic.sirenFor(9);
+    traffic.sirenFor(2);
     for 0..((core.EmergencyWarning + 0.1) * 60) as int { game.simulate(Dt); }
     ambulance: ?core.Car = null;
     lanes: [..]int;
@@ -1022,14 +1024,14 @@ testHazards :: () {
     for car in traffic.cars {
         if !car.isActive || car.kind != .ambulance { continue; }
         lanes.add(car.lane);
-        if car.lane == 9 { ambulance = car; }
+        if car.lane == 2 { ambulance = car; }
     }
-    assert(ambulance.hasValue() && lanes.count == 3 && lanes.contains(8) && lanes.contains(10));
+    assert(ambulance.hasValue() && lanes.count == 3 && lanes.contains(1) && lanes.contains(3));
     assert(near(ambulance.value().speed, traffic.emergencySpeed()));
     for lane in traffic.lanes { assert(ambulance.value().speed > lane.speed * core.MaxSpawnSpeed); }
     // Nothing slows an ambulance down: a freeze, a stop sign in its lane or a reverse
     traffic.setPace(0, core.LaneCount - 1, -0.8, 5);
-    traffic.halt(8, 10, 0, 5);
+    traffic.halt(1, 3, 0, 5);
     for car in traffic.cars {
         if car.isActive && car.kind == .ambulance { _ := traffic.freezeAround(car.rect().center(), 3, 5); }
     }
@@ -1041,7 +1043,7 @@ testHazards :: () {
     }
     for *lane in traffic.lanes { lane.paceLeft = 0; lane.pace = 1; }
     for *lane in traffic.lanes { lane.haltLeft = 0; }
-    fmt.print("An ambulance in lane 9 drives % m/s, at the middle % s after its siren", fmt.fixed(ambulance.value().speed, 1),
+    fmt.print("An ambulance in lane 2 drives % m/s, at the middle % s after its siren", fmt.fixed(ambulance.value().speed, 1),
         fmt.fixed(core.EmergencyWarning + (core.RoadEnd + core.VanLength * 0.5) / ambulance.value().speed, 1));
 
     // The bots know of it from its siren on
@@ -1145,12 +1147,12 @@ testItemAuras :: () {
 
     // Garlic: an enemy near the hero walks slower, one further away doesn't
     game.pickUp(1, .garlic);
-    you.hero.position = Vector3{-108, 0, 0};
-    enemy.hero.position = Vector3{-108, 0, 4};
+    you.hero.position = Vector3{-72, 0, 0};
+    enemy.hero.position = Vector3{-72, 0, 4};
     speed := you.hero.speed();
     game.simulate(Dt);
     assert(near(you.hero.speed(), speed * (1 - core.ItemAuraSlow)));
-    enemy.hero.position = Vector3{-108, 0, 30};
+    enemy.hero.position = Vector3{-72, 0, 30};
     game.simulate(Dt);
     assert(near(you.hero.speed(), speed));
 
@@ -1199,12 +1201,12 @@ testMatch :: () {
     clearRoad(game);
     game.spawnHero(0, .butcher);
     game.spawnHero(1, .allan);
-    game.you().hero.position = Vector3{-108, 0, 0};
-    other.hero.position = Vector3{-106, 0, 0};
+    game.you().hero.position = Vector3{-72, 0, 0};
+    other.hero.position = Vector3{-70, 0, 0};
     other.hero.stop();
-    game.you().hero.moveTo(Vector3{-88, 0, 0});
+    game.you().hero.moveTo(Vector3{-52, 0, 0});
     for 0..30 { game.simulate(Dt); }
-    assert(other.hero.position.x > -106 + core.ShoveDistance && other.hero.harmedBy == 0);
+    assert(other.hero.position.x > -70 + core.ShoveDistance && other.hero.harmedBy == 0);
     assert(game.you().hero.shoveLeft > 0);
 }
 
@@ -1306,7 +1308,8 @@ testTalents :: () {
     game.chooseTalent(0, 1);
     assert(!you.talentOffer.hasValue() && you.talents.count == 1 && you.talents[0].taken() == b && you.talents[0].options[0] == a);
 
-    // Deep Pockets: a third slot in the backpack
+    // Deep Pockets: a third slot in the backpack. On its own, so the talent taken above (at random) doesn't count
+    you.talents.clear();
     you.talents.add(core.TalentPick{options: [.pocket, .focus], chosen: 0});
     you.refreshStats();
     assert(you.backpack.size == 3 && core.hasTalent(you, .pocket) && !core.hasTalent(you, .focus));
@@ -1321,7 +1324,7 @@ testTalents :: () {
     assert(game.players[1].talents.count == 1);
     game.offerTalents();
     for 0..(13 * 60) { game.simulate(Dt); }
-    assert(!you.talentOffer.hasValue() && you.talents.count == 3);
+    assert(!you.talentOffer.hasValue() && you.talents.count == 2);     // Deep Pockets, and the one the time picked
     assert(core.talentTiers(game) >= 4);
 }
 
@@ -1338,13 +1341,20 @@ testRedesignedKits :: () {
     // The butcher heaves a car two lanes away from him
     game.spawnHero(0, .butcher);
     game.spawnHero(1, .allan);
-    you.hero.position = Vector3{core.laneCenter(2), 0, 0};
+    you.hero.position = Vector3{core.laneCenter(0), 0, 0};
     enemy.hero.position = Vector3{grass, 0, 40};
+    game.traffic.cars[0] = core.Car{isActive: true, lane: 1, z: 2, speed: 1};
+    game.cast(0, 1, {core.laneCenter(1), 2});
+    assert(game.traffic.cars[0].lane == 3 && game.traffic.cars[0].fromLane == 1);
+    for 0..60 { game.simulate(Dt); }
+    assert(near(game.traffic.cars[0].x(), core.laneCenter(3)));
+    // But never onto a traffic island (lane 5): the car stays in its lane
+    clearRoad(game);
+    you.hero.cooldowns[1] = 0;
+    you.hero.position = Vector3{core.laneCenter(2), 0, 0};
     game.traffic.cars[0] = core.Car{isActive: true, lane: 3, z: 2, speed: 1};
     game.cast(0, 1, {core.laneCenter(3), 2});
-    assert(game.traffic.cars[0].lane == 5 && game.traffic.cars[0].fromLane == 3);
-    for 0..60 { game.simulate(Dt); }
-    assert(near(game.traffic.cars[0].x(), core.laneCenter(5)));
+    assert(core.laneKind(5) == .island && game.traffic.cars[0].lane == 3);
     clearRoad(game);
 
     // Birgit's trampoline bounces whoever walks onto it, the way it walks, over the cars, once it has landed
@@ -1590,9 +1600,9 @@ testNewItems :: () {
 
     // The remote control steers a car two lanes away from the hero
     game.pickUp(0, .remoteControl);
-    game.traffic.cars[0] = core.Car{isActive: true, lane: 3, z: 0, speed: 1};
-    game.useItem(0, 0, {core.laneCenter(3), 0});
-    assert(game.traffic.cars[0].lane == 5);
+    game.traffic.cars[0] = core.Car{isActive: true, lane: 2, z: 0, speed: 1};
+    game.useItem(0, 0, {core.laneCenter(2), 0});
+    assert(game.traffic.cars[0].lane == 4);
     clearRoad(game);
     you.backpack = core.Backpack{};
 
@@ -1622,4 +1632,65 @@ testNewItems :: () {
     you.hero.portalLeft = 0;                    // It may have gone through it standing on it: ready again
     walkTo(game, Vector3{grass, 0, 0});
     assert(you.hero.ground().distance({grass, 20}) < 2);
+}
+
+// The lanes: car lanes, bus lanes with only buses, and traffic islands where no car drives or hits a hero, and where a
+// hero that is run over comes back
+testLanes :: () {
+    assert(core.LaneKinds.count == core.LaneCount);
+    assert(bots.GridColumns as f32 * bots.CellSize >= core.MapHalfWidth * 2);
+    assert(bots.GridRows as f32 * bots.CellSize >= core.MapHalfLength * 2);
+
+    // A road that has driven for a while: buses in the bus lanes only, and nothing on the islands
+    game := bots.newGame(7, bots: 0);
+    defer game.free();
+    for 0..(60 * 60) { game.simulate(Dt); }
+    buses := 0;
+    for car in game.traffic.cars {
+        if !car.isActive || car.kind == .ambulance { continue; }
+        kind := core.laneKind(car.lane);
+        assert(kind != .island);
+        if kind == .bus { assert(car.kind == .bus); buses += 1; }
+    }
+    assert(buses > 0);
+
+    // The ambulances keep to three car lanes, whatever lane the siren is asked for
+    for lane in 0..core.LaneCount {
+        game.traffic.sirenFor(lane as int);
+        first, last := game.traffic.emergencyLanes();
+        for l in first...last { assert(core.laneKind(l) == .car); }
+    }
+    game.traffic.emergencyLane = -1;
+
+    // On an island, a car on the hero doesn't hurt it
+    island := -1;
+    for lane in 0..core.LaneCount {
+        if core.laneKind(lane as int) == .island && island < 0 { island = lane as int; }
+    }
+    clearRoad(game);
+    you := game.you();
+    you.hero.position = Vector3{core.laneCenter(island), 0, 0};
+    you.hero.stop();
+    game.traffic.cars[0] = core.Car{isActive: true, lane: island, z: 0, speed: 0.001};
+    for 0..60 { game.simulate(Dt); }
+    assert(you.phase.kind == .playing && near(you.hero.health, you.hero.maxHealth()));
+    assert(you.checkpoint.hasValue() && near(you.checkpoint.value().x, core.laneCenter(island)));
+    clearRoad(game);
+
+    // Run over past it, the next hero comes back on the island it got to, not at the start
+    you.hero.position = Vector3{core.laneCenter(island + 1), 0, 0};
+    game.traffic.cars[0] = core.Car{isActive: true, lane: island + 1, z: 0, speed: 0.001};
+    for 0..(10 * 60) {
+        game.simulate(Dt);
+        if you.phase.kind == .runOver { break; }
+    }
+    assert(you.phase.kind == .runOver);
+    clearRoad(game);
+    for 0..((core.RespawnDelay + 0.1) * 60) as int { game.simulate(Dt); }
+    assert(you.phase.kind == .playing && near(you.hero.position.x, core.laneCenter(island)));
+
+    // A crossing starts a new round, from the side: no island to come back to
+    game.heroCrossed(0);
+    for 0..((core.RegroupTime + 2) * 60) as int { game.simulate(Dt); }
+    assert(!you.checkpoint.hasValue());
 }

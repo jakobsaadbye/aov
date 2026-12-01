@@ -60,7 +60,7 @@ repelCars :: method (game: *Game, index: int) {
         if !CheckCollisionCircleRec(ground, RepelRadius, car.rect()) { continue; }
         side := 1;
         if car.x() < ground.x { side = -1; }
-        if car.lane + side < 0 || car.lane + side >= LaneCount { side = -side; }
+        if !isRoadLane(car.lane + side) { side = -side; }      // Not onto an island, or off the road
         game.traffic.moveToLane(c as int, car.lane + side);
         // An arc from him to it as it is shoved, and a clang
         top := car.position() + Vector3{0, car.height(), 0};
@@ -166,7 +166,7 @@ scrapShield :: method (game: *Game, index: int) -> bool {
     side := 1;
     if game.traffic.cars[car].x() < hero.position.x { side = -1; }
     lane := game.traffic.cars[car].lane;
-    if lane + side < 0 || lane + side >= LaneCount { side = -side; }
+    if !isRoadLane(lane + side) { side = -side; }
     game.traffic.moveToLane(car, lane + side);
     chest := hero.position + Vector3{0, hero.info().height * 0.55, 0};
     game.effects.particles.emit(.bits, chest, 20, push: Vector3{side as f32 * 6, 4, game.traffic.cars[car].speed * 0.3}, tint: {170, 175, 185, 255});

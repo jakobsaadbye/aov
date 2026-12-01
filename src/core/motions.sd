@@ -161,6 +161,13 @@ bridgeRect :: method (bridge: Bridge) -> Rectangle {
 }
 
 // On a footbridge that is up
+// If a point is on a traffic island, where no car can hit a hero
+onIsland :: (point: Vector2) -> bool {
+    if math.fabsf(point.x) > RoadHalfWidth { return false; }
+    lane := laneAt(point.x);
+    return laneKind(lane) == .island && math.fabsf(point.x - laneCenter(lane)) < LaneWidth * 0.5;
+}
+
 onBridge :: method (game: *Game, point: Vector2) -> bool {
     for bridge in game.bridges {
         if bridge.age >= BridgeRaiseTime && CheckCollisionPointRec(point, bridge.bridgeRect()) { return true; }

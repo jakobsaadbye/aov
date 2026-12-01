@@ -58,6 +58,8 @@ Player :: struct {
     talentOffer: ?TalentOffer;                  // The talents it may pick one of, after a crossing (talents.sd)
     voiceUntil:  f32;                       // Its hero says nothing more until then, unless it matters (voices.sd)
     moveLineAt:  f32;                       // and answers no move order until then
+    checkpoint:  ?Vector3;                  // The furthest traffic island its hero got to this round: a hero that is run
+    // over comes back there, so what was won isn't lost. None at the start of a round
 
     isBot :: method () -> bool {
         return self.brain != null;
@@ -772,7 +774,7 @@ updatePlayer :: method (game: *Game, index: int, dt: f32) {
             hero := &player.hero;
             car := game.traffic.carHitting(hero.ground(), hero.info().hitRadius);
             if car.hasValue() && car.value().kind == .ambulance && hero.stats.ambulanceProof { car = null; }
-            if car.hasValue() && !hero.carsPass() && !game.onBridge(hero.ground()) && !game.dodgedCar(index, car.value()) && !game.shrugOffCar(index) &&
+            if car.hasValue() && !hero.carsPass() && !game.onBridge(hero.ground()) && !onIsland(hero.ground()) && !game.dodgedCar(index, car.value()) && !game.shrugOffCar(index) &&
                 !game.scrapShield(index) {
                     if hero.hurtFor > 0.3 { game.sounds.playAt("hero.hurt", hero.position, 0.8, 0.06); }
                     if hero.hurtFor > 0.3 && player.isBot() { player.brain.wasHit(game, index, car.value()); }
@@ -797,6 +799,7 @@ updatePlayer :: method (game: *Game, index: int, dt: f32) {
             if player.isPlaying() && hasCrossed(hero.ground(), player.startSide) {
                 game.heroCrossed(index);
             }
+            if player.isPlaying() { game.reachIsland(index); }
         }
         case .runOver {
             v.timeLeft -= dt;
@@ -808,6 +811,7 @@ updatePlayer :: method (game: *Game, index: int, dt: f32) {
             if v.timeLeft <= 0 && !game.isOver() {
                 // The next hero starts where this one got to, and crosses back
                 player.startSide = game.side;
+                player.checkpoint = null;
                 game.traffic.setLevel(game.level(), &game.rng);
                 game.spawnNextHero(index);
             }
@@ -817,6 +821,7 @@ updatePlayer :: method (game: *Game, index: int, dt: f32) {
             if v.timeLeft <= 0 && !game.isOver() {
                 // The same hero, from the side the round was won on
                 player.startSide = game.side;
+                player.checkpoint = null;
                 game.spawnHero(index, player.hero.kind);
                 if player.isBot() { player.brain.reset(); }
             }
@@ -1103,6 +1108,18 @@ setDifficulty :: method (game: *Game, difficulty: Difficulty) {
     }
 }
 
+// The furthest traffic island a hero has got to on its way across, this round
+reachIsland :: method (game: *Game, index: int) {
+    player := &game.players[index];
+    ground := player.hero.ground();
+    if !onIsland(ground) { return; }
+    x := laneCenter(laneAt(ground.x));
+    goal := player.startSide.opposite().sign();
+    if player.checkpoint.hasValue() && x * goal <= player.checkpoint.value().x * goal { return; }
+    player.checkpoint = Vector3{x, 0, math.clamp(ground.y, -MapHalfLength + 6, MapHalfLength - 6)};
+    if index == game.watched { game.showBanner({140, 220, 255, 255}, "Checkpoint! A hero that is run over comes back here"); }
+}
+
 // A random hero, never the same as the one before
 spawnNextHero :: method (game: *Game, index: int) {
     next := game.rng.between(0, HeroKind.count as int - 2);
@@ -1118,6 +1135,7 @@ spawnHero :: method (game: *Game, index: int, kind: HeroKind) {
     if player.startSide == .right { facing = -Pi * 0.5; }
     spot := game.world.spawnPoint(player.startSide);
     spot.z += (index as f32 - (game.players.count - 1) as f32 * 0.5) * SpawnSpacing;
+    if player.checkpoint.hasValue() { spot = player.checkpoint.value(); }      // Back on the island it got to
 
     player.hero = newHero(kind, spot, facing);
     player.hero.goalSign = player.startSide.opposite().sign();

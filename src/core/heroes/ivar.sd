@@ -41,7 +41,7 @@ shrugOffCar :: method (game: *Game, index: int) -> bool {
     side := 1;
     if game.traffic.cars[car].x() < hero.position.x { side = -1; }
     lane := game.traffic.cars[car].lane;
-    if lane + side < 0 || lane + side >= LaneCount { side = -side; }
+    if !isRoadLane(lane + side) { side = -side; }      // Not onto an island, or off the road
     game.traffic.moveToLane(car, lane + side);
     hero.shrugged = car;
     hero.shruggedLeft = 0.8;

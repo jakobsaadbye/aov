@@ -7,16 +7,42 @@ WindowWidth  :: 1600;
 WindowHeight :: 900;
 TargetFps :: 120;
 
-// The playing field
-MapHalfWidth  :: 128.0;     // x from -128 to 128
-MapHalfLength :: 64.0;      // z from -64 to 64
-
 // The motorway runs along z, and all of its lanes drive from the far end (the top of the screen) towards the camera.
 // The cars are nearly as wide as their lanes, so no hero fits between two of them
 LaneWidth     :: 6.0;
-LaneCount     :: 32;
-RoadHalfWidth :: LaneWidth * LaneCount * 0.5;     // 96: the road covers x from -96 to 96
-RoadOverhang  :: 40.0;                            // How far the road goes on past the field, where the cars come from
+LaneCount     :: 20;        // As many as LaneKinds has
+RoadHalfWidth :: LaneWidth * LaneCount * 0.5;     // 60: the road covers x from -60 to 60
+
+// The playing field: the road, and the pavement on each side of it
+PavementWidth :: 32.0;      // From the edge of the road to the edge of the field, the wall included
+MapHalfWidth  :: RoadHalfWidth + PavementWidth;    // x from -92 to 92
+MapHalfLength :: 64.0;      // z from -64 to 64
+
+// What each lane is, from the left. Most are for cars. Two in the middle are bus lanes: only buses drive there, slowly
+// and far apart, so they are easy to get over. A traffic island, a lane wide, is a raised strip where no car drives and
+// no car can hit a hero: a place to wait, and where a hero that is run over comes back (game.sd checkpoint)
+LaneKind :: enum {
+    car,
+    bus,
+    island,
+}
+
+LaneKinds :: [
+    LaneKind.car, LaneKind.car, LaneKind.car, LaneKind.car, LaneKind.car, LaneKind.island,
+    LaneKind.car, LaneKind.car, LaneKind.car, LaneKind.bus, LaneKind.bus, LaneKind.car, LaneKind.car, LaneKind.car,
+    LaneKind.island, LaneKind.car, LaneKind.car, LaneKind.car, LaneKind.car, LaneKind.car,
+];
+
+laneKind :: (lane: int) -> LaneKind {
+    if lane < 0 || lane >= LaneCount { return .island; }      // Past the edges, as good as no road
+    return LaneKinds[lane];
+}
+
+// If cars can drive in a lane: a car or a bus lane, on the road
+isRoadLane :: (lane: int) -> bool {
+    return lane >= 0 && lane < LaneCount && LaneKinds[lane] != .island;
+}
+RoadOverhang :: 40.0;                             // How far the road goes on past the field, where the cars come from
 
 // The walls along both sides of the road, each with one opening to get on and off it
 WallWidth     :: 3.0;
