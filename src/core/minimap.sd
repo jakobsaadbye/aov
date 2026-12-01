@@ -10,7 +10,7 @@ use raylib;
 //
 // It grows with the window: 510 by 255 pixels in a window 1080 high
 
-MinimapHeightShare :: 0.236;    // Of the height of the window. The field is twice as wide as it is high
+MinimapHeightShare :: 0.160;    // Of the height of the window. The field is twice as wide as it is high
 MinimapMinHeight   :: 170;
 MinimapMaxHeight   :: 360;
 MinimapMargin :: 16;        // From the corner of the window
