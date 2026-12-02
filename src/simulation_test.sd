@@ -1262,8 +1262,8 @@ testEveryAbility :: () {
             for 0..(3 * 60) { game.simulate(Dt); }
         }
         // Its model and the icons of its abilities are there
-        assert(os.fileExists(core.tprint("%models/%.obj", core.dataFolder(), core.HeroKind.names[kind])));
-        for ability in abilities { assert(os.fileExists(core.tprint("%icons/%.png", core.dataFolder(), ability.icon))); }
+        assert(os.fileExists(core.tprint("%models/%.obj", core.dataFolder(), core.HeroKind.names[kind]) as os.Path));
+        for ability in abilities { assert(os.fileExists(core.tprint("%icons/%.png", core.dataFolder(), ability.icon) as os.Path)); }
     }
 }
 
@@ -1279,7 +1279,7 @@ testEveryItem :: () {
         game.pickUp(0, kind);
         assert(you.backpack.count == 1 && you.backpack.items[0] == kind);
         definition := kind.itemDefinition();
-        assert(os.fileExists(core.tprint("%icons/%.png", core.dataFolder(), definition.icon)));
+        assert(os.fileExists(core.tprint("%icons/%.png", core.dataFolder(), definition.icon) as os.Path));
         if !definition.isUsed() { continue; }
         uses := math.max(definition.charges, 1);
         for 0..uses {
