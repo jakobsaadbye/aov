@@ -35,7 +35,7 @@ main :: () {
     console.provide(console.currentGame);
     console.provide(console.currentSession);
     autoexec := core.tprint("%autoexec.cfg", core.dataFolder());
-    if os.fileExists(autoexec) { console.runFile(autoexec); }
+    if os.fileExists(autoexec as os.Path) { console.runFile(autoexec); }
     console.runArguments(os.args());
     console.session.ensureGame();
     if !console.session.muted { console.session.loadSounds(); }

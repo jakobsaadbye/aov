@@ -297,7 +297,7 @@ clearLines :: () {
 
 // The body of the console command exec (console_commands.sd)
 runFile :: (file: string) {
-    text, err := os.readFile(file);
+    text, err := os.readFile(file as os.Path);
     if err != null {
         fail("Couldn't read %: %", file, err.message);
         return;

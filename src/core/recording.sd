@@ -145,12 +145,12 @@ checkFrame :: method (game: *Game) {
 saveRecording :: method (game: *Game, path: string) -> error {
     text := json.encode(game.recording);
     defer text.free();
-    return os.writeFile(path, text);
+    return os.writeFile(path as os.Path, text);
 }
 
 // Saves what was played so far to recordings/<time>.json, and says where
 saveRecordingNow :: method (game: *Game) {
-    os.makeDir("recordings");
+    os.makeDirectory("recordings");
     path := tprint("recordings/%.json", time.now().format("2006-01-02_15-04-05"));
     err := game.saveRecording(path);
     if err != null {
@@ -162,7 +162,7 @@ saveRecordingNow :: method (game: *Game) {
 }
 
 loadRecording :: (path: string) -> Recording, error {
-    text, err := os.readFile(path);
+    text, err := os.readFile(path as os.Path);
     if err != null { return default, err; }
     recording, decodeErr := json.decode<Recording>(text);
     if decodeErr != null { return default, decodeErr; }
