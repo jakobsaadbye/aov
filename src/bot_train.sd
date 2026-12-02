@@ -343,7 +343,7 @@ playoff :: (finalists: []bots.Genome, games: int, config: Config, rng: *random.R
                     job.genomes[k] = finalists[index];
                     job.candidates[k] = index;
                 } else {
-                    job.genomes[k] = finalists[order[k]];
+                    job.genomes[k] = finalists[order[k % finalists.count]];   // Fewer finalists than seats play twice
                     job.candidates[k] = -1;
                 }
             }
@@ -394,7 +394,8 @@ save :: (path: string, best: Candidate, generations: int) {
     };
     text := json.encode(trained, json.Pretty);
     defer text.free();
-    _ := os.makeDir(path.slice(0, path.lastIndexOf("/")));
-    err := os.writeFile(path, text);
+    file := path as os.Path;
+    _ := os.makeDirectory(file.getDirectoryName());
+    err := os.writeFile(file, text);
     if err != null { fmt.print("ERROR: Couldn't write %: %", path, err.message); }
 }
